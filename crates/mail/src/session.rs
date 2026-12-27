@@ -1,0 +1,204 @@
+use std::time::Duration;
+
+use async_imap::{
+    Session,
+    imap_proto::{AttributeValue, MailboxDatum, NameAttribute, Response, Status},
+};
+use async_trait::async_trait;
+use grust_core::{
+    error::{ErrorCode, GrustError, Result},
+    ports::MailSession,
+    types::*,
+};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use crate::{
+    connect::{COMMAND, DOWNLOAD, command, network},
+    parse::{body, flags, message, uid},
+};
+
+const HEADERS: &str = concat!(
+    "(UID X-GM-MSGID X-GM-LABELS FLAGS INTERNALDATE RFC822.SIZE ",
+    "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE LIST-UNSUBSCRIBE ",
+    "LIST-UNSUBSCRIBE-POST LIST-ID AUTHENTICATION-RESULTS)])"
+);
+
+pub(crate) struct GmailSession<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> {
+    pub(crate) inner: Session<T>,
+    pub(crate) supports_move: bool,
+}
+
+fn uid_set(uids: &[u32]) -> Result<String> {
+    let mut uids = uids.to_vec();
+    uids.sort_unstable();
+    uids.dedup();
+    if uids.first() == Some(&0) {
+        return Err(GrustError::new(ErrorCode::InvalidInput, "El UID debe ser positivo"));
+    }
+    let mut ranges = Vec::new();
+    let mut rest = uids.as_slice();
+    while let Some((&first, tail)) = rest.split_first() {
+        let consecutive =
+            tail.iter().zip(rest).take_while(|(next, prev)| **next - **prev == 1).count();
+        let last = rest[consecutive];
+        ranges.push(if first == last { first.to_string() } else { format!("{first}:{last}") });
+        rest = &rest[consecutive + 1..];
+    }
+    Ok(ranges.join(","))
+}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T> {
+    // Los lectores de LIST, SEARCH y FETCH de async-imap 0.12 omiten
+    // el estado etiquetado. Un fallo no debe parecer un buzón vacío.
+    async fn read_command(
+        &mut self,
+        request: &str,
+        duration: Duration,
+        mut receive: impl FnMut(&Response<'_>) -> Result<()> + Send,
+    ) -> Result<()> {
+        crate::connect::timed(duration, async {
+            let tag = self.inner.run_command(request).await.map_err(|_| network())?;
+            loop {
+                let response =
+                    self.inner.read_response().await.map_err(|_| network())?.ok_or_else(network)?;
+                match response.parsed() {
+                    Response::Done { tag: received, status, outcome } if *received == tag => {
+                        return match status {
+                            Status::Ok => Ok(()),
+                            _ => Err(crate::connect::classify(
+                                async_imap::error::Error::No(format!("{outcome:?}")),
+                                false,
+                            )),
+                        };
+                    }
+                    Response::Data { status: Status::Bye, .. } => return Err(network()),
+                    response => receive(response)?,
+                }
+            }
+        })
+        .await
+    }
+
+    async fn fetch<R: Send>(
+        &mut self,
+        uids: &[u32],
+        fields: &str,
+        duration: Duration,
+        mut parse: impl FnMut(u32, &[AttributeValue<'_>]) -> Result<Option<R>> + Send,
+    ) -> Result<Vec<R>> {
+        let set = uid_set(uids)?;
+        let mut messages = Vec::new();
+        if set.is_empty() {
+            return Ok(messages);
+        }
+        self.read_command(&format!("UID FETCH {set} {fields}"), duration, |reply| {
+            if let Response::Fetch(_, attrs) = reply
+                && let Some(uid) = uid(attrs).filter(|uid| uids.contains(uid))
+                && let Some(value) = parse(uid, attrs)?
+            {
+                messages.push(value);
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(messages)
+    }
+}
+
+#[async_trait]
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for GmailSession<T> {
+    async fn folders(&mut self) -> Result<MailFolders> {
+        let mut all_mail = None;
+        let mut trash = None;
+        self.read_command(r#"LIST "" "*""#, COMMAND, |reply| {
+            if let Response::MailboxData(MailboxDatum::List(folder)) = reply
+                && !folder.name_attributes.contains(&NameAttribute::NoSelect)
+            {
+                // SELECT espera el nombre con la misma codificación.
+                if folder.name_attributes.contains(&NameAttribute::All) {
+                    all_mail = Some(folder.name.to_string());
+                }
+                if folder.name_attributes.contains(&NameAttribute::Trash) {
+                    trash = Some(folder.name.to_string());
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(MailFolders {
+            all_mail: all_mail.ok_or_else(|| {
+                GrustError::new(
+                    ErrorCode::AllMailHidden,
+                    "Activa Mostrar en IMAP para Todos en Etiquetas de Gmail",
+                )
+            })?,
+            trash: trash.ok_or_else(|| {
+                GrustError::new(ErrorCode::Unsupported, "Gmail no muestra la Papelera por IMAP")
+            })?,
+        })
+    }
+
+    async fn open_all_mail(&mut self, folder: &str) -> Result<MailboxStatus> {
+        let mailbox = command(COMMAND, self.inner.select(folder)).await?;
+        Ok(MailboxStatus {
+            uid_validity: mailbox.uid_validity.filter(|&uid| uid > 0).ok_or_else(network)?,
+            uid_next: mailbox.uid_next.filter(|&uid| uid > 0).ok_or_else(network)?,
+            exists: mailbox.exists,
+        })
+    }
+
+    async fn list_uids(&mut self, first: u32, last: u32) -> Result<Vec<u32>> {
+        let first = first.max(1);
+        if first > last {
+            return Ok(Vec::new());
+        }
+        let mut uids = Vec::new();
+        self.read_command(&format!("UID SEARCH UID {first}:{last}"), COMMAND, |reply| {
+            if let Response::MailboxData(MailboxDatum::Search(found)) = reply {
+                uids.extend(found.iter().copied().filter(|uid| (first..=last).contains(uid)));
+            }
+            Ok(())
+        })
+        .await?;
+        uids.sort_unstable();
+        uids.dedup();
+        Ok(uids)
+    }
+
+    async fn fetch_headers(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>> {
+        self.fetch(uids, HEADERS, DOWNLOAD, message).await
+    }
+
+    async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>> {
+        self.fetch(uids, "(UID X-GM-LABELS FLAGS)", COMMAND, |uid, attrs| Ok(flags(uid, attrs)))
+            .await
+    }
+
+    async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>> {
+        self.fetch(&[uid], "(UID BODY.PEEK[])", DOWNLOAD, |_, attrs| Ok(body(attrs)))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| GrustError::new(ErrorCode::NotFound, "El correo ya no está disponible"))
+    }
+
+    async fn mark_seen(&mut self, uid: u32) -> Result<()> {
+        let set = uid_set(&[uid])?;
+        command(
+            COMMAND,
+            self.inner.run_command_and_check_ok(format!("UID STORE {set} +FLAGS.SILENT (\\Seen)")),
+        )
+        .await
+    }
+
+    async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
+        let set = uid_set(uids)?;
+        if set.is_empty() {
+            return Ok(());
+        }
+        if !self.supports_move {
+            return Err(GrustError::new(ErrorCode::Unsupported, "Gmail no admite UID MOVE"));
+        }
+        command(COMMAND, self.inner.uid_mv(set, trash)).await
+    }
+}
