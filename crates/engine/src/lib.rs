@@ -13,7 +13,7 @@ use std::{
 
 use grust_core::*;
 use tokio::{
-    sync::{Mutex, broadcast, watch},
+    sync::{Mutex, MutexGuard, Notify, broadcast, watch},
     task::JoinHandle,
     time::Instant,
 };
@@ -56,8 +56,14 @@ pub struct Engine {
 
 #[derive(Default)]
 struct AccountLocks {
-    session: Arc<Mutex<()>>,
-    sync: Arc<Mutex<()>>,
+    /// Turno sobre los datos de la cuenta. La sincronización lo cede entre lotes.
+    session: Mutex<()>,
+    /// Una sola sincronización a la vez.
+    sync: Mutex<()>,
+    /// Adelanta el reintento de una sincronización en espera.
+    wake: Notify,
+    /// Última revisión del estado de todos los correos.
+    full_check: StdMutex<Option<Instant>>,
 }
 
 struct Inner {
@@ -359,7 +365,12 @@ impl Engine {
     }
 
     pub async fn open_message(&self, id: MessageId) -> Result<OpenedMessage> {
-        let message = self.store(move |store| store.message(id)).await?;
+        let (message, cached) =
+            self.store(move |store| Ok((store.message(id)?, store.body(id)?))).await?;
+        // Lo ya leído y guardado se abre sin esperar turno.
+        if let Some(content) = cached.filter(|_| message.seen) {
+            return Ok(OpenedMessage { message, content });
+        }
         let locks = self.locks(message.account_id).await;
         let _session = locks.session.lock().await;
         let (mut message, cached) =

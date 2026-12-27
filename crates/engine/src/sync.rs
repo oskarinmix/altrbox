@@ -1,6 +1,11 @@
 use super::*;
 
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
+const LONG_RUN: Duration = Duration::from_secs(60);
+/// El estado de los correos viejos se revisa cada hora; el de los recientes, siempre.
+/// Antes de mover un correo se vuelve a comprobar el suyo.
+const FULL_CHECK: Duration = Duration::from_secs(3600);
+const RECENT: usize = 2000;
 
 impl Engine {
     pub async fn sync_now(&self) -> Result<()> {
@@ -12,29 +17,59 @@ impl Engine {
         Ok(())
     }
 
+    /// Si ya hay una en curso no añade otra: solo adelanta su próximo reintento.
     pub(super) fn schedule_sync(&self, id: AccountId) {
         self.launch(move |engine| async move {
             let locks = engine.locks(id).await;
-            let _sync = locks.sync.lock().await;
-            let mut pause = engine.inner.config.retry_base.min(MAX_BACKOFF);
+            let Ok(_sync) = locks.sync.try_lock() else {
+                locks.wake.notify_one();
+                return;
+            };
+            let base = engine.inner.config.retry_base.min(MAX_BACKOFF);
+            let mut pause = base;
             while !engine.stopped() {
-                let result = {
-                    let _session = locks.session.lock().await;
-                    if engine.stopped() {
-                        return;
-                    }
-                    let result = engine.sync_account(id).await;
-                    engine.note_auth(id, result.as_ref().err().map(|err| err.code)).await;
-                    result
-                };
+                let started = Instant::now();
+                let result = engine.sync_account(id, &locks).await;
+                engine.note_auth(id, result.as_ref().err().map(|err| err.code)).await;
                 match result {
-                    Err(err) if err.is_retryable() && engine.sleep(pause).await => {
+                    Err(err) if err.is_retryable() || err.code == ErrorCode::UidValidityChanged => {
+                        // Un corte tras un buen rato de avance no alarga las esperas.
+                        if started.elapsed() > LONG_RUN {
+                            pause = base;
+                        }
+                        tokio::select! {
+                            awake = engine.sleep(pause) => if !awake { return },
+                            _ = locks.wake.notified() => {}
+                        }
                         pause = next_backoff(pause);
                     }
-                    _ => return,
+                    Err(err) => {
+                        tracing::warn!(account_id = id, code = ?err.code, "Sincronización detenida");
+                        return;
+                    }
+                    Ok(()) => return,
                 }
             }
         });
+    }
+
+    /// Cede el turno a quien espera y comprueba que nadie reinició la cuenta entretanto.
+    async fn next_turn<'a>(
+        &self,
+        id: AccountId,
+        locks: &'a AccountLocks,
+        turn: MutexGuard<'a, ()>,
+        saved: &SyncState,
+    ) -> Result<MutexGuard<'a, ()>> {
+        drop(turn);
+        let turn = locks.session.lock().await;
+        if self.store(move |store| store.sync_state(id)).await? != *saved {
+            return Err(error(
+                ErrorCode::UidValidityChanged,
+                "El buzón cambió durante el análisis",
+            ));
+        }
+        Ok(turn)
     }
 
     pub(super) async fn check_epoch(&self, id: AccountId, uid_validity: u32) -> Result<()> {
@@ -57,18 +92,24 @@ impl Engine {
         Ok(())
     }
 
-    async fn sync_account(&self, id: AccountId) -> Result<()> {
+    async fn sync_account(&self, id: AccountId, locks: &AccountLocks) -> Result<()> {
+        let mut turn = locks.session.lock().await;
+        if self.stopped() {
+            return Ok(());
+        }
         let (mut session, _, mailbox) = self.connect(id).await?;
         let mut state = self.store(move |store| store.sync_state(id)).await?;
         if state.uid_validity.is_some_and(|validity| validity != mailbox.uid_validity) {
             self.reset(id).await?;
             state = SyncState::default();
         }
+        let mut saved = state;
         state.uid_validity = Some(mailbox.uid_validity);
         let last = mailbox.uid_next.saturating_sub(1);
         let present = if last > 0 { session.list_uids(1, last).await? } else { vec![] };
         let batch_size = self.inner.config.batch_size;
         let mut analyzed: u32 = 0;
+        let mut checked = 0;
         let progress = |analyzed| {
             self.emit(EngineEvent::SyncProgress {
                 account_id: id,
@@ -82,14 +123,18 @@ impl Engine {
             let stop =
                 present.partition_point(|uid| state.lowest_uid.is_none_or(|lowest| *uid < lowest));
             analyzed = present.len().saturating_sub(stop) as u32;
+            // Lo que se descarga ahora ya trae su estado.
+            checked = stop;
             for uids in present[..stop].rchunks(batch_size) {
                 if self.stopped() {
                     return Ok(());
                 }
+                turn = self.next_turn(id, locks, turn, &saved).await?;
                 let batch = session.fetch_headers(uids).await?;
                 state.highest_uid = state.highest_uid.max(uids.last().copied());
                 state.lowest_uid = uids.first().copied();
                 self.store(move |store| store.save_batch(id, &batch, &state)).await?;
+                saved = state;
                 analyzed += uids.len() as u32;
                 progress(analyzed);
             }
@@ -101,20 +146,30 @@ impl Engine {
             if self.stopped() {
                 return Ok(());
             }
+            turn = self.next_turn(id, locks, turn, &saved).await?;
             let batch = session.fetch_headers(uids).await?;
             state.highest_uid = uids.last().copied();
             state.lowest_uid = state.lowest_uid.or_else(|| uids.first().copied());
             self.store(move |store| store.save_batch(id, &batch, &state)).await?;
+            saved = state;
             analyzed += uids.len() as u32;
             progress(analyzed);
         }
-        for uids in present[..new].chunks(batch_size) {
+        let last_full = *locks.full_check.lock().expect("última revisión");
+        let full = last_full.is_none_or(|at| at.elapsed() >= FULL_CHECK);
+        let first = if full { checked } else { checked.max(new.saturating_sub(RECENT)) };
+        for uids in present[first.min(new)..new].chunks(batch_size) {
             if self.stopped() {
                 return Ok(());
             }
+            turn = self.next_turn(id, locks, turn, &saved).await?;
             let flags = session.fetch_flags(uids).await?;
             self.store(move |store| store.update_flags(id, &flags)).await?;
         }
+        if full {
+            *locks.full_check.lock().expect("última revisión") = Some(Instant::now());
+        }
+        let _turn = self.next_turn(id, locks, turn, &saved).await?;
         let check_through = last.max(state.highest_uid.unwrap_or(0));
         state.last_sync_at = Some(self.inner.deps.clock.now());
         self.store(move |store| {

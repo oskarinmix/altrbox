@@ -728,3 +728,126 @@ async fn synchronization_and_actions_share_a_connection_gate() {
     assert_eq!(mail.maximum.load(std::sync::atomic::Ordering::SeqCst), 1);
     engine.shutdown().await;
 }
+
+/// Tarda diez segundos en cada lote de cabeceras, como un buzón grande.
+struct SlowMail(FakeMail);
+struct SlowSession(Box<dyn MailSession>);
+
+#[async_trait::async_trait]
+impl MailConnector for SlowMail {
+    async fn connect(&self, credentials: &Credentials) -> Result<Box<dyn MailSession>> {
+        Ok(Box::new(SlowSession(self.0.connect(credentials).await?)))
+    }
+}
+
+#[async_trait::async_trait]
+impl MailSession for SlowSession {
+    async fn folders(&mut self) -> Result<MailFolders> {
+        self.0.folders().await
+    }
+    async fn open_all_mail(&mut self, folder: &str) -> Result<MailboxStatus> {
+        self.0.open_all_mail(folder).await
+    }
+    async fn list_uids(&mut self, first: u32, last: u32) -> Result<Vec<u32>> {
+        self.0.list_uids(first, last).await
+    }
+    async fn fetch_headers(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>> {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        self.0.fetch_headers(uids).await
+    }
+    async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>> {
+        self.0.fetch_flags(uids).await
+    }
+    async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>> {
+        self.0.fetch_raw(uid).await
+    }
+    async fn mark_seen(&mut self, uid: u32) -> Result<()> {
+        self.0.mark_seen(uid).await
+    }
+    async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
+        self.0.move_to_trash(uids, trash).await
+    }
+}
+
+/// Empieza un análisis lento de 50 correos y devuelve el primero que aparece.
+async fn slow_scan(fixture: &Fixture) -> (Engine, Account, MessageId) {
+    let engine = Engine::start(
+        Deps {
+            store: fixture.store.clone(),
+            mail: Arc::new(SlowMail(fixture.mail.clone())),
+            secrets: fixture.secrets.clone(),
+            renderer: Arc::new(FakeRenderer),
+            web: fixture.web.clone(),
+            clock: fixture.clock.clone(),
+        },
+        EngineConfig { batch_size: 1, undo: Duration::ZERO, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut events = engine.subscribe();
+    let account = engine.add_account(EMAIL, Secret::new("clave")).await.unwrap();
+    while !matches!(events.recv().await.unwrap(), EngineEvent::SyncProgress { .. }) {}
+    let targets = fixture.store.select_trash_targets(&trash(&[SENDER], TrashScope::All)).unwrap();
+    (engine, account, targets.messages[0].id)
+}
+
+fn fifty() -> Vec<RemoteMessage> {
+    (1..=50).map(|uid| message(uid, SENDER, "Oferta", i64::from(uid))).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn reading_and_trashing_do_not_wait_for_the_first_scan() {
+    let fixture = Fixture::with_messages(fifty());
+    let (engine, account, id) = slow_scan(&fixture).await;
+    let mut events = engine.subscribe();
+    let start = tokio::time::Instant::now();
+    engine.open_message(id).await.unwrap();
+    let preview = fixture.preview(&engine).await;
+    engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    let moved = completed(&engine, &mut events).await.moved;
+    assert_eq!(moved, preview.total);
+    assert!(start.elapsed() < Duration::from_secs(60), "tardó {:?}", start.elapsed());
+    sync_finished(&mut events, account.id).await;
+    assert_eq!(fixture.preview(&engine).await.total, 50 - moved);
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn mailbox_reset_during_a_scan_starts_over() {
+    let fixture = Fixture::with_messages(fifty());
+    let (engine, account, id) = slow_scan(&fixture).await;
+    let mut events = engine.subscribe();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.uid_validity = 2;
+        mail.messages = [(50, message(50, "otro@example.test", "Otro", 1))].into();
+    });
+    let error = engine.open_message(id).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::UidValidityChanged);
+    sync_finished(&mut events, account.id).await;
+    let page = engine.list_senders(senders(GroupBy::Address)).await.unwrap();
+    assert_eq!((page.total_messages, page.groups[0].key.as_str()), (1, "otro@example.test"));
+    assert_eq!(fixture.store.sync_state(account.id).unwrap().uid_validity, Some(2));
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn offline_requests_do_not_pile_up() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, account) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.calls.clear();
+        mail.script = vec![Some(ErrorCode::Network); 1000];
+    });
+    for _ in 0..40 {
+        engine.sync_now().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    fixture.mail.edit(EMAIL, |mail| mail.script.clear());
+    engine.sync_now().await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    let scans = fixture.mail.edit(EMAIL, |m| m.calls.iter().filter(|c| *c == "list_uids").count());
+    assert!(scans <= 2, "{scans} análisis seguidos");
+    engine.shutdown().await;
+}

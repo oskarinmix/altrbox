@@ -20,7 +20,6 @@ ammonia = "4.2"
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 async-trait = "0.1"
 base64 = "0.22"
-futures = "0.3"
 mail-parser = "1.1"
 psl = "2.1"
 serde = { version = "1", features = ["derive"] }

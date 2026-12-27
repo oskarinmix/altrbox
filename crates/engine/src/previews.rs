@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::*;
 
@@ -131,13 +131,11 @@ impl Engine {
         let sources = self
             .store(move |store| {
                 let sources = store.unsubscribe_sources(account_ids.as_deref(), group_by, &keys)?;
-                let mut eligible = Vec::new();
-                for source in sources {
-                    if sender_allows_unsubscribe(store, source.account_id, &source.address)? {
-                        eligible.push(source);
-                    }
+                if sources.is_empty() {
+                    return Ok(sources);
                 }
-                Ok(eligible)
+                let protected = protected_addresses(store)?;
+                Ok(sources.into_iter().filter(|s| !protected.contains(&s.address)).collect())
             })
             .await?;
         let items: Vec<_> = sources
@@ -232,4 +230,18 @@ fn sender_allows_unsubscribe(store: &dyn Store, account: AccountId, address: &st
         limit: u32::MAX,
     })?;
     Ok(senders.groups.iter().any(|group| group.key == address && !group.protected))
+}
+
+fn protected_addresses(store: &dyn Store) -> Result<HashSet<String>> {
+    let senders = store.list_senders(&SenderQuery {
+        account_ids: None,
+        group_by: GroupBy::Address,
+        inbox_only: false,
+        search: None,
+        sort: SenderSort::Name,
+        descending: false,
+        offset: 0,
+        limit: u32::MAX,
+    })?;
+    Ok(senders.groups.into_iter().filter(|g| g.protected).map(|g| g.key).collect())
 }
