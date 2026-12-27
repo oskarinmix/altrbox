@@ -226,6 +226,28 @@ async fn fetch_headers_reads_everything() {
 }
 
 #[tokio::test]
+async fn damaged_message_does_not_block_the_batch() {
+    let date = "Date: Thu, 1 Jan 1970 00:01:00 +0000\r\n\r\n";
+    let section = "BODY[HEADER.FIELDS (FROM)]";
+    let start = "X-GM-LABELS () FLAGS () RFC822.SIZE 9 INTERNALDATE";
+    let reply = format!(
+        "* 1 FETCH (UID 1 X-GM-MSGID 1 {start} \"dañada\" {section} {{{}}}\r\n{date})\r\n\
+         * 2 FETCH (UID 2 X-GM-MSGID 2 {start} \"dañada\" {section} NIL)\r\n\
+         * 3 FETCH (UID 3 X-GM-MSGID 3 {start} \" 1-Jan-1970 00:02:00 +0000\" {section} NIL)\r\n\
+         {{tag}} OK cabeceras\r\n",
+        date.len(),
+    );
+    let (mut mail, mail_task) = session(true, &[
+        ("UID FETCH 1:3 (UID X-GM-MSGID X-GM-LABELS FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID AUTHENTICATION-RESULTS)])", &reply),
+    ]).await;
+    let dates: Vec<_> =
+        mail.fetch_headers(&[1, 2, 3]).await.unwrap().iter().map(|mail| mail.date).collect();
+    assert_eq!(dates, [60, 0, 120]);
+    drop(mail);
+    mail_task.await.unwrap();
+}
+
+#[tokio::test]
 async fn rejected_commands_propagate_errors() {
     let (mut mail, mail_task) = session(
         true,

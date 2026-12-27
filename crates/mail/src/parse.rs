@@ -12,6 +12,7 @@ pub(crate) struct ParsedHeaders {
     pub(crate) name: Option<String>,
     pub(crate) address: String,
     pub(crate) subject: String,
+    pub(crate) date: Option<i64>,
     pub(crate) unsubscribe: Option<UnsubscribeHeaders>,
 }
 
@@ -29,6 +30,7 @@ pub(crate) fn parse_headers(raw: &[u8]) -> ParsedHeaders {
         name: from.and_then(|from| from.name()).map(str::to_owned),
         address: from.and_then(|from| from.address()).unwrap_or_default().to_owned(),
         subject: message.subject().unwrap_or_default().to_owned(),
+        date: message.date().map(|date| date.to_timestamp()),
         unsubscribe: text(HeaderName::ListUnsubscribe).map(|list_unsubscribe| UnsubscribeHeaders {
             list_unsubscribe,
             list_unsubscribe_post: text(HeaderName::ListUnsubscribePost),
@@ -146,20 +148,22 @@ pub(crate) fn message(uid: u32, attrs: &[AttributeValue<'_>]) -> Result<Option<R
             AttributeValue::Rfc822Size(value) => size = Some(*value),
             AttributeValue::BodySection {
                 section: Some(SectionPath::Full(MessageSection::Header)),
-                data: Some(value),
+                data,
                 ..
-            } => headers = Some(parse_headers(value)),
+            } => headers = Some(data.as_deref().map(parse_headers).unwrap_or_default()),
             _ => {}
         }
     }
     let headers = headers.ok_or_else(network)?;
+    // Un correo con la fecha dañada no debe impedir la lectura de los demás.
+    let date = date.or(headers.date).unwrap_or_default();
     Ok(Some(RemoteMessage {
         uid,
         gmail_id,
         from_name: headers.name,
         from_address: headers.address,
         subject: headers.subject,
-        date: date.ok_or_else(network)?,
+        date,
         size: size.ok_or_else(network)?,
         seen: flags.seen,
         flagged: flags.flagged,
