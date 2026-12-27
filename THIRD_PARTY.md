@@ -12,7 +12,8 @@ Las versiones exactas están en `Cargo.lock`, `package-lock.json` y `ui/package-
 | async-imap | MIT OR Apache-2.0 |
 | async-trait | MIT OR Apache-2.0 |
 | base64 | MIT OR Apache-2.0 |
-| futures | MIT OR Apache-2.0 |
+| cssparser | MPL-2.0 |
+| html5ever | MIT OR Apache-2.0 |
 | keyring | MIT OR Apache-2.0 |
 | mail-parser | Apache-2.0 OR MIT |
 | psl | MIT/Apache-2.0 |
@@ -30,7 +31,7 @@ Las versiones exactas están en `Cargo.lock`, `package-lock.json` y `ui/package-
 
 `keyring` 4 usa almacenes nativos: Keychain Services en macOS, Credential Manager en Windows y Secret Service en Linux.
 
-Algunas dependencias transitivas usan MPL-2.0 (por ejemplo `cssparser` y `selectors`, a través de Tauri). Esa licencia cubre esos archivos, no el código de Grust.
+`cssparser` y algunas dependencias transitivas (por ejemplo `selectors`, a través de Tauri) usan MPL-2.0. Esa licencia cubre esos archivos, no el código de Grust.
 
 ## Interfaz y herramientas
 

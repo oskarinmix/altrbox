@@ -48,7 +48,7 @@ Las pruebas automáticas no usan cuentas reales ni el llavero del usuario. La pr
 
 Los instaladores de esta etapa no van firmados.
 
-- **macOS:** Gatekeeper puede bloquear la aplicación. Ábrela con clic derecho → Abrir, o permite la excepción en Ajustes del Sistema → Privacidad y seguridad. No desactives Gatekeeper.
+- **macOS:** Gatekeeper puede bloquear la aplicación. Intenta abrirla una vez y permite la excepción en Ajustes del Sistema → Privacidad y seguridad. No desactives Gatekeeper.
 - **Windows:** SmartScreen puede avisar de un editor desconocido. Comprueba que el archivo sale de este repositorio antes de continuar.
 - **Linux:** el `.deb` no está firmado por un repositorio apt. El AppImage hay que marcarlo como ejecutable. Descárgalos solo de las publicaciones de este proyecto.
 

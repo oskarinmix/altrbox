@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_GLOB = "crates/*/src"
+SRC_GLOBS = ("crates/*/src", "src-tauri/src")
 EXPUNGE = re.compile(r"expunge\s*\(", re.IGNORECASE)
 DELETED = re.compile(r"\\Deleted")
 
@@ -116,7 +116,7 @@ def _is_char_literal(source: str, i: int) -> bool:
 
 def iter_sources() -> list[Path]:
     files: list[Path] = []
-    for src in sorted(ROOT.glob(SRC_GLOB)):
+    for src in sorted(path for glob in SRC_GLOBS for path in ROOT.glob(glob)):
         if src.is_dir():
             files.extend(sorted(src.rglob("*.rs")))
     return files
@@ -136,7 +136,7 @@ def main() -> int:
         for hit in hits:
             print(f"  {hit}", file=sys.stderr)
         return 1
-    print("Sin EXPUNGE ni \\Deleted en crates/*/src fuera de comentarios.")
+    print("Sin EXPUNGE ni \\Deleted en crates/*/src ni src-tauri/src fuera de comentarios.")
     return 0
 
 
