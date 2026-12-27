@@ -110,11 +110,22 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
         ("bajas", unsubscribes),
         ("contenido", bodies),
         ("identificadores sin reutilizar", ids_are_never_reused),
+        ("misma fecha", same_date_keeps_arrival_order),
     ];
     for (name, case) in cases {
         println!("contrato: {name}");
         case(make().as_ref());
     }
+}
+
+/// El análisis guarda primero los nuevos: a igual fecha decide el UID, no el orden de guardado.
+fn same_date_keeps_arrival_order(store: &dyn Store) {
+    let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
+    let state = SyncState::default();
+    for uid in [3, 1, 2] {
+        store.save_batch(account, &[message(uid, "a@tienda.com", "Hola", 5)], &state).unwrap();
+    }
+    assert_eq!(uids(store, &trash(&["a@tienda.com"], TrashScope::KeepLatest { count: 1 })), [2, 1]);
 }
 
 /// Una vista previa guarda identificadores: si se reutilizan, se movería otro correo.

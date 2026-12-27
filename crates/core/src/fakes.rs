@@ -314,7 +314,7 @@ impl Data {
             .filter(|m| !inbox_only || m.row.in_inbox)
             .filter(|m| !hidden.contains(&m.row.id))
             .collect();
-        rows.sort_by_key(|m| std::cmp::Reverse((m.row.date, m.row.id)));
+        rows.sort_by_key(|m| std::cmp::Reverse((m.row.date, m.row.uid, m.row.id)));
         rows
     }
     fn operation(&mut self, id: OperationId) -> Result<&mut SavedOperation> {

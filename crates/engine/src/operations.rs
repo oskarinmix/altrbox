@@ -3,8 +3,8 @@ use std::collections::{BTreeSet, HashSet};
 use super::*;
 use OperationState::*;
 
-const STATES: &[OperationState] =
-    &[Waiting, Paused, Running, Done, Partial, Failed, Undone, Cancelled];
+/// Las que aún interesan a la interfaz.
+const OPEN: &[OperationState] = &[Waiting, Paused, Running, Partial, Failed];
 
 impl Engine {
     pub(super) async fn recover_operations(&self) -> Result<()> {
@@ -22,7 +22,7 @@ impl Engine {
     }
 
     pub async fn list_operations(&self) -> Result<Vec<Operation>> {
-        self.store(|store| store.list_operations(STATES)).await
+        self.store(|store| store.list_operations(OPEN)).await
     }
 
     async fn operation(&self, id: OperationId) -> Result<Operation> {

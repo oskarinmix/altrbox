@@ -1592,7 +1592,11 @@ name = "grust-engine"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "grust-content",
  "grust-core",
+ "grust-mail",
+ "grust-store",
+ "tempfile",
  "tokio",
  "tracing",
  "uuid",

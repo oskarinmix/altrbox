@@ -741,7 +741,7 @@ fn load_visible(
          FROM messages m
          WHERE {HIDDEN}
            AND (?1 = 0 OR m.in_inbox = 1)
-         ORDER BY m.date DESC, m.id DESC"
+         ORDER BY m.date DESC, m.uid DESC, m.id DESC"
     );
     let mut stmt = conn.prepare(&sql).map_err(storage)?;
     let rows = stmt

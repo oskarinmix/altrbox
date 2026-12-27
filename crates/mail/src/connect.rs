@@ -76,7 +76,7 @@ async fn greet<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug>(
     Ok(client)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub(crate) async fn login<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug>(
     stream: T,
     email: &str,

@@ -85,7 +85,7 @@ CREATE TABLE protected_senders (
 );
 CREATE INDEX messages_address ON messages(from_address);
 CREATE INDEX messages_domain ON messages(domain_key);
-CREATE INDEX messages_date ON messages(date DESC, id DESC);
+CREATE INDEX messages_date ON messages(date DESC, uid DESC, id DESC);
 CREATE INDEX operation_items_message ON operation_items(message_id, state);
 CREATE INDEX operation_items_operation ON operation_items(operation_id, state);
 CREATE INDEX bodies_last_used ON bodies(last_used);

@@ -15,5 +15,10 @@ uuid.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+# Solo para la prueba de principio a fin.
+grust-content.workspace = true
+grust-mail = { workspace = true, features = ["testing"] }
+grust-store.workspace = true
+tempfile.workspace = true
 grust-core = { workspace = true, features = ["fakes"] }
 tokio = { workspace = true, features = ["test-util"] }

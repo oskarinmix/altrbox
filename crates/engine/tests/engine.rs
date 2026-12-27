@@ -63,7 +63,8 @@ async fn completed(
             break operation;
         }
     };
-    assert!(engine.list_operations().await.unwrap().contains(&operation));
+    let listed = engine.list_operations().await.unwrap().contains(&operation);
+    assert_eq!(listed, matches!(operation.state, OperationState::Partial | OperationState::Failed));
     operation
 }
 
