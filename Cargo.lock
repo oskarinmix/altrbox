@@ -1633,6 +1633,7 @@ dependencies = [
  "grust-core",
  "reqwest",
  "tokio",
+ "tokio-rustls",
  "url",
 ]
 
