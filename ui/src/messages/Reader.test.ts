@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { createMockBackend, sampleMessages } from "../lib/mockBackend";
-import { mailDocument } from "./mailDocument";
+import config from "../../../src-tauri/tauri.conf.json";
+import { BRIDGE, BRIDGE_HASH, mailDocument } from "./mailDocument";
 import Reader from "./Reader.svelte";
 
 const parse = (html: string) => new DOMParser().parseFromString(mailDocument(html), "text/html");
@@ -11,7 +12,9 @@ test("el documento lleva la CSP antes que cualquier contenido del correo", () =>
   const doc = parse(`<style>p { color: red }</style><p>Hola</p>`);
   const first = doc.head.firstElementChild!;
   expect(first.getAttribute("http-equiv")).toBe("Content-Security-Policy");
-  expect(first.getAttribute("content")).toBe("default-src 'none'; img-src data:; style-src 'unsafe-inline'");
+  expect(first.getAttribute("content")).toBe(
+    `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src '${BRIDGE_HASH}'`,
+  );
   expect(doc.body.textContent).toContain("Hola");
 });
 
@@ -44,37 +47,61 @@ function setup(backend = createMockBackend()) {
 
 const frame = () => screen.getByTitle<HTMLIFrameElement>("Contenido del correo");
 
-test("el marco no permite scripts", async () => {
+test("solo puede ejecutarse nuestro guion, y sin acceso a la app", async () => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(BRIDGE));
+  expect(BRIDGE_HASH).toBe(`sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`);
+  expect(config.app.security.csp).toContain(`script-src 'self' '${BRIDGE_HASH}';`);
+  const doc = parse(`<script>malo()</script><p>Hola</p>`);
+  expect([...doc.scripts].map((script) => script.textContent)).toEqual([BRIDGE]);
   setup();
   await waitFor(() => expect(frame()).toHaveAttribute("srcdoc"));
-  expect(frame().getAttribute("sandbox")).toBe("allow-same-origin");
+  // Con `allow-same-origin` el correo compartiría origen con la app.
+  expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
 });
 
-/** jsdom no carga `srcdoc`: se copia en el documento del marco y se avisa. */
-async function loadFrame(): Promise<Document> {
-  await waitFor(() => expect(frame()).toHaveAttribute("srcdoc"));
-  const doc = frame().contentDocument!;
-  const source = new DOMParser().parseFromString(frame().getAttribute("srcdoc")!, "text/html");
-  doc.documentElement.innerHTML = source.documentElement.innerHTML;
-  await fireEvent.load(frame());
-  return doc;
-}
+test("el guion avisa de los enlaces y evita que naveguen", async () => {
+  const sent: unknown[] = [];
+  const stop = new AbortController();
+  // Se ejecuta sobre este documento, con un `parent` que apunta lo enviado.
+  const listen = (name: string, run: (event: Event) => void) => addEventListener(name, run, stop);
+  new Function("parent", "addEventListener", BRIDGE)({ postMessage: (data: unknown) => sent.push(data) }, listen);
+  document.body.innerHTML = `<a data-href="https://a.example/" tabindex="0"><b>a</b></a><p>texto</p>`;
+  const [inner, plain] = [document.querySelector("b")!, document.querySelector("p")!];
+  for (const name of ["mouseover", "mouseout", "focusin", "focusout"]) inner.dispatchEvent(new Event(name, { bubbles: true }));
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  inner.dispatchEvent(click);
+  expect(click.defaultPrevented).toBe(true);
+  plain.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await fireEvent.keyDown(inner, { key: "Enter" });
+  await fireEvent.keyDown(plain, { key: "Escape" });
+  stop.abort();
+  document.body.innerHTML = "";
+  const url = "https://a.example/";
+  expect(sent).toEqual([
+    ...["show", "hide", "show", "hide", "open", "open"].map((mail) => ({ mail, url })),
+    { mail: "escape" },
+  ]);
+});
 
 test("los enlaces se abren fuera y enseñan su destino real", async () => {
-  const { backend } = setup();
-  const link = (await loadFrame()).querySelector("[data-href]")!;
-  await fireEvent.mouseOver(link);
-  expect(screen.getByRole("status")).toHaveTextContent("https://tienda.example/oferta");
-  await fireEvent.mouseOut(link);
+  const { backend, onback } = setup();
+  await waitFor(() => expect(frame()).toHaveAttribute("srcdoc"));
+  const url = "https://tienda.example/oferta";
+  const send = (data: unknown, source: Window | null = frame().contentWindow) =>
+    fireEvent(window, new MessageEvent("message", { data, source }));
+  await send({ mail: "show", url });
+  expect(screen.getByRole("status")).toHaveTextContent(url);
+  await send({ mail: "hide", url });
   expect(screen.getByRole("status")).toHaveTextContent("");
-  await fireEvent.focusIn(link);
-  expect(screen.getByRole("status")).toHaveTextContent("https://tienda.example/oferta");
-  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-  link.dispatchEvent(click);
-  expect(click.defaultPrevented).toBe(true);
-  await fireEvent.keyDown(link, { key: "Enter" });
-  await waitFor(() => expect(backend.calls.filter((c) => c.method === "openExternal")).toHaveLength(2));
-  expect(backend.calls.at(-1)!.args).toEqual(["https://tienda.example/oferta"]);
+  // Ni otra ventana ni un aviso mal formado abren nada.
+  await send({ mail: "open", url: "https://malo.example" }, window);
+  await send({ mail: "open", url: { toString: () => url } });
+  await send(null);
+  await send({ mail: "open", url });
+  const opened = backend.calls.filter((c) => c.method === "openExternal");
+  expect(opened.map((c) => c.args)).toEqual([[url]]);
+  await send({ mail: "escape" });
+  expect(onback).toHaveBeenCalledOnce();
 });
 
 test("cargar imágenes solo si hay, y adjuntos sin descarga", async () => {

@@ -14,6 +14,7 @@
   let imagesLoaded = $state(false);
   let destination = $state("");
   let back: HTMLButtonElement;
+  let frame = $state<HTMLIFrameElement>();
 
   const srcdoc = $derived(content === null ? null : mailDocument(content.html));
 
@@ -39,18 +40,7 @@
     loadingImages = false;
   }
 
-  /** El evento viene de otro documento: no sirve `instanceof Element`. */
-  const linkOf = (event: Event) =>
-    (event.target as Partial<Element> | null)?.closest?.("[data-href], a[href], area[href]") ?? null;
-  const urlOf = (link: Element) => link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
-
-  async function follow(event: Event) {
-    const link = linkOf(event);
-    if (!link) return;
-    event.preventDefault();
-    const url = link.getAttribute("data-href");
-    // Solo el clic principal y Enter abren.
-    if (!url || event.type === "auxclick") return;
+  async function follow(url: string) {
     notice = null;
     try {
       await backend.openExternal(url);
@@ -58,29 +48,16 @@
       notice = errorText(error);
     }
   }
-  const onkey = (event: KeyboardEvent) => {
-    if (event.key === "Enter") void follow(event);
-    if (event.key === "Escape") onback();
-  };
-  const show = (event: Event) => {
-    const link = linkOf(event);
-    if (link) destination = urlOf(link);
-  };
-  const hide = (event: Event) => {
-    if (linkOf(event)) destination = "";
-  };
 
-  function listen(event: Event) {
-    const doc = (event.currentTarget as HTMLIFrameElement).contentDocument;
-    if (!doc) return;
-    destination = "";
-    doc.addEventListener("click", follow);
-    doc.addEventListener("auxclick", follow);
-    doc.addEventListener("keydown", onkey);
-    doc.addEventListener("mouseover", show);
-    doc.addEventListener("mouseout", hide);
-    doc.addEventListener("focusin", show);
-    doc.addEventListener("focusout", hide);
+  /** Avisos del guion de `mailDocument`. Solo cuentan los de este marco. */
+  function onmessage(event: MessageEvent) {
+    if (!frame || event.source !== frame.contentWindow) return;
+    const { mail, url } = (event.data ?? {}) as { mail?: unknown; url?: unknown };
+    if (mail === "escape") return onback();
+    if (typeof url !== "string") return;
+    if (mail === "open") void follow(url);
+    if (mail === "show") destination = url;
+    if (mail === "hide") destination = "";
   }
 
   onMount(() => {
@@ -89,7 +66,7 @@
   });
 </script>
 
-<svelte:window onkeydown={(event) => event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]") && onback()} />
+<svelte:window {onmessage} onkeydown={(event) => event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]") && onback()} />
 
 <article>
   <header>
@@ -114,7 +91,7 @@
   {:else if srcdoc === null}
     <p class="state muted">Abriendo…</p>
   {:else}
-    <iframe title="Contenido del correo" sandbox="allow-same-origin" {srcdoc} onload={listen}></iframe>
+    <iframe bind:this={frame} title="Contenido del correo" sandbox="allow-scripts" {srcdoc}></iframe>
   {/if}
 
   <p class="destination muted" role="status">{destination}</p>
