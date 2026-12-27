@@ -1,0 +1,207 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import type { Account, AppError, Backend, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
+  import { errorText, formatCount, formatSize } from "../lib/format";
+
+  type Target =
+    | Pick<Extract<TrashTarget, { type: "senders" }>, "type" | "groupBy" | "keys">
+    | Extract<TrashTarget, { type: "messages" }>;
+  interface Props {
+    backend: Backend;
+    accounts: Account[];
+    accountIds: number[] | null;
+    inboxOnly: boolean;
+    target: Target;
+    onclose: () => void;
+    /** La operación quedó creada. */
+    ondone: () => void;
+  }
+  let { backend, accounts, accountIds, inboxOnly, target, onclose, ondone }: Props = $props();
+
+  let scopeType = $state<TrashScope["type"]>("all");
+  let keep = $state<number | null>(10);
+  let before = $state("");
+  let includeFlagged = $state(false);
+  let accept = $state(false);
+  let confirming = $state(false);
+  let notice = $state<string | null>(null);
+  let failure = $state<string | null>(null);
+  /** Vista previa junto a la selección que la produjo. */
+  let saved = $state.raw<{ selection: TrashSelection; preview: TrashPreview } | null>(null);
+  let dialog: HTMLDialogElement;
+  let cancel: HTMLButtonElement;
+  let latest = 0;
+
+  const scope = $derived.by((): TrashScope | null => {
+    if (scopeType === "all") return { type: "all" };
+    if (scopeType === "keepLatest")
+      return keep !== null && Number.isInteger(keep) && keep >= 0 ? { type: "keepLatest", count: keep } : null;
+    const [year, month, day] = before.split("-").map(Number);
+    if (!year || !month || !day) return null;
+    return { type: "olderThan", date: new Date(year, month - 1, day).getTime() / 1000 };
+  });
+  const selection = $derived.by((): TrashSelection | null => {
+    if (target.type === "messages") return { accountIds, inboxOnly, target };
+    return scope && { accountIds, inboxOnly, target: { ...target, scope, includeFlagged } };
+  });
+  // Solo vale la vista previa de lo que está elegido ahora.
+  const preview = $derived(saved && saved.selection === selection ? saved.preview : null);
+  const allowed = $derived(
+    preview !== null && !confirming && preview.total > 0 && (preview.transactional === 0 || accept),
+  );
+  const byAccount = $derived.by(() => {
+    const senders = preview?.senders ?? [];
+    return [...new Set(senders.map((s) => s.accountId))].map((id) => ({
+      email: accounts.find((a) => a.id === id)?.email ?? `Cuenta ${id}`,
+      senders: senders.filter((s) => s.accountId === id),
+    }));
+  });
+
+  const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
+
+  async function request(wanted: TrashSelection | null) {
+    const mine = ++latest;
+    saved = null;
+    accept = false;
+    failure = null;
+    if (!wanted) return;
+    try {
+      const answer = await backend.previewTrash(wanted);
+      if (mine === latest) saved = { selection: wanted, preview: answer };
+    } catch (error) {
+      if (mine === latest) failure = errorText(error);
+    }
+  }
+
+  $effect(() => {
+    const wanted = selection;
+    untrack(() => void request(wanted));
+  });
+
+  async function confirm() {
+    if (!allowed || !preview) return;
+    confirming = true;
+    notice = null;
+    try {
+      await backend.confirmTrash(preview.previewId, preview.transactional > 0 && accept);
+      ondone();
+      return;
+    } catch (error) {
+      if ((error as Partial<AppError>).code === "preview_expired") {
+        notice = "La vista previa caducó. Revisa la nueva antes de confirmar.";
+        void request(selection);
+      } else notice = errorText(error);
+    }
+    confirming = false;
+  }
+
+  function dismiss(event?: Event) {
+    event?.preventDefault();
+    if (!confirming) onclose();
+  }
+
+  onMount(() => {
+    const opener = document.activeElement;
+    dialog.showModal();
+    cancel.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  });
+</script>
+
+<dialog bind:this={dialog} aria-labelledby="trash-title" oncancel={dismiss} onclose={() => dismiss()}>
+  <h2 id="trash-title">Mandar a la papelera</h2>
+  <p class="muted">Gmail conserva la papelera 30 días.</p>
+
+  {#if target.type === "senders"}
+    <fieldset disabled={confirming}>
+      <legend>Qué correos</legend>
+      <label><input type="radio" value="all" bind:group={scopeType} /> Todos</label>
+      <div>
+        <label>
+          <input type="radio" value="keepLatest" bind:group={scopeType} />
+          Todos menos los más recientes de cada {target.groupBy === "domain" ? "dominio" : "remitente"}
+        </label>
+        {#if scopeType === "keepLatest"}
+          <input type="number" min="0" step="1" aria-label="Cuántos conservar" bind:value={keep} />
+        {/if}
+      </div>
+      <div>
+        <label><input type="radio" value="olderThan" bind:group={scopeType} /> Anteriores a una fecha</label>
+        {#if scopeType === "olderThan"}
+          <input type="date" aria-label="Fecha límite" bind:value={before} />
+        {/if}
+      </div>
+      <label><input type="checkbox" bind:checked={includeFlagged} /> Incluir destacados</label>
+    </fieldset>
+  {/if}
+
+  <div aria-live="polite">
+    {#if notice}<p class="error">{notice}</p>{/if}
+    {#if preview}
+      <p><strong class="num">Total: {plural(preview.total, "correo", "correos")}</strong> · <span class="num">{formatSize(preview.sizeBytes)}</span></p>
+      <p class="muted">
+        Se excluyen {plural(preview.skippedFlagged, "destacado", "destacados")} y
+        {formatCount(preview.skippedProtected)} de remitentes protegidos.
+      </p>
+    {:else if failure}
+      <p class="error">{failure}</p>
+      <button onclick={() => request(selection)}>Reintentar</button>
+    {:else if selection}
+      <p class="muted">Calculando…</p>
+    {:else}
+      <p class="muted">{scopeType === "olderThan" ? "Elige una fecha." : "Escribe cuántos conservar."}</p>
+    {/if}
+  </div>
+
+  {#if preview}
+    <div class="breakdown">
+      {#each byAccount as account (account.email)}
+        <h3>{account.email}</h3>
+        <ul>
+          {#each account.senders as sender (sender.address)}
+            <li>
+              <span>
+                {sender.name ?? ""}
+                {sender.address ? `<${sender.address}>` : "Remitente desconocido"}
+              </span>
+              <span class="num">{formatCount(sender.count)}</span>
+            </li>
+          {/each}
+        </ul>
+      {/each}
+    </div>
+    {#if preview.transactional > 0}
+      <label class="warning">
+        <input type="checkbox" bind:checked={accept} disabled={confirming} />
+        ⚠ Incluye {plural(preview.transactional, "correo que parece", "correos que parecen")} recibos, pedidos o códigos. Quiero mandarlos igualmente.
+      </label>
+    {/if}
+  {/if}
+
+  <div class="actions">
+    <button bind:this={cancel} disabled={confirming} onclick={() => dismiss()}>Cancelar</button>
+    <button class="danger" disabled={!allowed} onclick={confirm}>
+      {preview ? `Mandar ${formatCount(preview.total)} a la papelera` : "Mandar a la papelera"}
+    </button>
+  </div>
+</dialog>
+
+<style>
+  dialog {
+    width: min(520px, 90vw); max-height: 85vh; padding: 20px; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  dialog[open] { display: flex; flex-direction: column; gap: 8px; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+  h2, h3, p, ul { margin: 0; }
+  h2 { font-size: 18px; }
+  h3 { font-size: 14px; margin-top: 8px; }
+  fieldset { display: grid; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius); }
+  input[type="number"] { width: 100px; }
+  .breakdown { overflow: auto; min-height: 60px; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
