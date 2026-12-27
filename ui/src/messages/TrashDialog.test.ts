@@ -1,0 +1,143 @@
+import { render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { beforeAll, expect, test, vi } from "vitest";
+import type { TrashSelection } from "../lib/api";
+import { createMockBackend, sampleAccounts } from "../lib/mockBackend";
+import TrashDialog from "./TrashDialog.svelte";
+import { hold, stubDialog } from "./testing";
+
+beforeAll(stubDialog);
+
+// SHOP tiene pedidos entre sus asuntos; NEWS no.
+const SHOP = "ofertas@tienda.example";
+const NEWS = "news@tienda.example";
+
+function setup(keys = [SHOP], backend = createMockBackend()) {
+  const onclose = vi.fn();
+  const ondone = vi.fn();
+  // `props`: la propiedad `target` chocaría con la opción de montaje del mismo nombre.
+  render(TrashDialog, {
+    props: {
+      backend, accounts: sampleAccounts(), accountIds: null, inboxOnly: false,
+      target: { type: "senders", groupBy: "address", keys }, onclose, ondone,
+    },
+  });
+  return { backend, onclose, ondone, user: userEvent.setup() };
+}
+
+const confirmButton = () => screen.getByRole("button", { name: /a la papelera$/ });
+const ready = () => waitFor(() => expect(confirmButton()).toBeEnabled());
+const calls = (backend: ReturnType<typeof createMockBackend>, method: string) =>
+  backend.calls.filter((c) => c.method === method);
+const lastSelection = (backend: ReturnType<typeof createMockBackend>) =>
+  calls(backend, "previewTrash").at(-1)!.args[0] as TrashSelection;
+
+test("muestra total, tamaño, desglose y excluidos; los destacados no van marcados", async () => {
+  const { backend } = setup();
+  await screen.findByText(/Total: 116 correos/);
+  expect(screen.getByText(/MB/)).toBeInTheDocument();
+  expect(screen.getByText("ana@gmail.com")).toBeInTheDocument();
+  expect(screen.getByText("trabajo@gmail.com")).toBeInTheDocument();
+  expect(screen.getAllByText(new RegExp(SHOP))).toHaveLength(2);
+  expect(screen.getByText(/4 destacados/)).toBeInTheDocument();
+  expect(screen.getByText(/0 de remitentes protegidos/)).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Incluir destacados" })).not.toBeChecked();
+  expect(lastSelection(backend).target).toMatchObject({ scope: { type: "all" }, includeFlagged: false });
+});
+
+test("cada cambio pide una vista previa nueva", async () => {
+  const { backend, user } = setup();
+  await screen.findByText(/Total: 116 correos/);
+  await user.click(screen.getByRole("checkbox", { name: "Incluir destacados" }));
+  await screen.findByText(/Total: 120 correos/);
+  await user.click(screen.getByRole("radio", { name: /Todos menos/ }));
+  const count = screen.getByRole("spinbutton", { name: "Cuántos conservar" });
+  await user.clear(count);
+  await user.type(count, "100");
+  await screen.findByText(/Total: 20 correos/);
+  await user.click(screen.getByRole("radio", { name: /Anteriores a/ }));
+  // Sin fecha no hay vista previa que confirmar.
+  expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
+  expect(confirmButton()).toBeDisabled();
+  await user.type(screen.getByLabelText("Fecha límite"), "2001-02-03");
+  await screen.findByText(/Total: 0 correos/);
+  expect(lastSelection(backend).target).toMatchObject({
+    scope: { type: "olderThan", date: new Date(2001, 1, 3).getTime() / 1000 },
+  });
+  expect(confirmButton()).toBeDisabled();
+});
+
+test("solo se confirma la última vista previa, aunque las respuestas lleguen desordenadas", async () => {
+  const backend = createMockBackend();
+  const pending = hold(backend, "previewTrash");
+  const { user, ondone } = setup([SHOP], backend);
+  await waitFor(() => expect(pending).toHaveLength(1));
+  await user.click(screen.getByRole("checkbox", { name: "Incluir destacados" }));
+  await waitFor(() => expect(pending).toHaveLength(2));
+  await pending[1]!();
+  await screen.findByText(/Total: 120 correos/);
+  await pending[0]!();
+  expect(screen.getByText(/Total: 120 correos/)).toBeInTheDocument();
+  expect(screen.queryByText(/Total: 116/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: /recibos, pedidos o códigos/ }));
+  await ready();
+  await user.click(confirmButton());
+  await waitFor(() => expect(ondone).toHaveBeenCalled());
+  const operation = (await backend.listOperations())[0]!;
+  expect(operation.total).toBe(120);
+});
+
+test("mientras llega la nueva vista previa no se puede confirmar la anterior", async () => {
+  const backend = createMockBackend();
+  const pending = hold(backend, "previewTrash");
+  const { user } = setup([NEWS], backend);
+  await waitFor(() => expect(pending).toHaveLength(1));
+  await pending[0]!();
+  await ready();
+  await user.click(screen.getByRole("checkbox", { name: "Incluir destacados" }));
+  expect(confirmButton()).toBeDisabled();
+  expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
+});
+
+test("los recibos exigen marcar una casilla aparte", async () => {
+  const { backend, user, ondone } = setup(["alertas@banco.example"]);
+  const accept = await screen.findByRole("checkbox", { name: /recibos, pedidos o códigos/ });
+  expect(accept).not.toBeChecked();
+  expect(confirmButton()).toBeDisabled();
+  await user.click(accept);
+  await user.click(confirmButton());
+  await waitFor(() => expect(ondone).toHaveBeenCalled());
+  expect(calls(backend, "confirmTrash")[0]!.args[1]).toBe(true);
+});
+
+test("preview_expired pide otra vista previa sin cerrar", async () => {
+  const { backend, user, ondone, onclose } = setup([NEWS]);
+  await ready();
+  backend.failNext("confirmTrash", "preview_expired");
+  await user.click(confirmButton());
+  await screen.findByText(/caducó/);
+  await ready();
+  expect(calls(backend, "previewTrash")).toHaveLength(2);
+  expect(ondone).not.toHaveBeenCalled();
+  expect(onclose).not.toHaveBeenCalled();
+  await user.click(confirmButton());
+  await waitFor(() => expect(ondone).toHaveBeenCalled());
+});
+
+test("si falla la vista previa se puede reintentar", async () => {
+  const backend = createMockBackend();
+  backend.failNext("previewTrash", "network");
+  const { user } = setup([SHOP], backend);
+  await user.click(await screen.findByRole("button", { name: "Reintentar" }));
+  await screen.findByText(/Total: 116/);
+});
+
+test("Escape y Cancelar cierran sin confirmar; el foco empieza en Cancelar", async () => {
+  const { backend, user, onclose } = setup([NEWS]);
+  await ready();
+  expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+  screen.getByRole("dialog").dispatchEvent(new Event("cancel", { cancelable: true }));
+  await user.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(onclose).toHaveBeenCalledTimes(2);
+  expect(calls(backend, "confirmTrash")).toHaveLength(0);
+});
