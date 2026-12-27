@@ -630,38 +630,18 @@ impl Store for SqliteStore {
             .optional()
             .map_err(storage)?
             .ok_or_else(not_found)?;
-        let pending = {
-            let mut stmt = tx
-                .prepare(
-                    "SELECT message_id FROM operation_items
-                     WHERE operation_id = ?1 AND state = 'pending'",
-                )
-                .map_err(storage)?;
-            let rows = stmt.query_map([id], |row| row.get::<_, i64>(0)).map_err(storage)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(storage)?
-        };
-        let protected = load_protected(&tx)?;
-        let mut skipped = 0u32;
-        for message_id in pending {
-            let row: Option<(String, bool)> = tx
-                .query_row(
-                    "SELECT from_address, flagged FROM messages WHERE id = ?1",
-                    [message_id],
-                    |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-                )
-                .optional()
-                .map_err(storage)?;
-            let Some((address, flagged)) = row else { continue };
-            if protected.contains(&address) || (flagged && !include_flagged) {
-                tx.execute(
-                    "UPDATE operation_items SET state = 'skipped'
-                     WHERE operation_id = ?1 AND message_id = ?2",
-                    params![id, message_id],
-                )
-                .map_err(storage)?;
-                skipped += 1;
-            }
-        }
+        let skipped = tx
+            .execute(
+                "UPDATE operation_items SET state = 'skipped'
+                 WHERE operation_id = ?1 AND state = 'pending' AND EXISTS (
+                    SELECT 1 FROM messages m WHERE m.id = operation_items.message_id AND (
+                        (m.flagged = 1 AND ?2 = 0)
+                        OR m.from_address IN (SELECT address FROM protected_senders)
+                    )
+                 )",
+                params![id, i64::from(include_flagged)],
+            )
+            .map_err(storage)? as u32;
         recount(&tx, id)?;
         tx.commit().map_err(storage)?;
         Ok(skipped)

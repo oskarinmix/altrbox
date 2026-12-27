@@ -321,3 +321,34 @@ fn bodies_are_evicted() {
     assert!(store.body(ids[2]).unwrap().is_some());
     assert!(store.body(ids[0]).unwrap().is_some());
 }
+
+#[test]
+fn recent_bodies_survive_eviction_after_reopening() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("grust.db");
+    let body = |html: &str| RenderedMessage {
+        html: html.into(),
+        remote_images: vec![],
+        attachments: vec![],
+    };
+    let ids: Vec<_> = {
+        let store = SqliteStore::open(&path).unwrap();
+        let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
+        let batch: Vec<_> = (1..=3).map(|uid| message(uid, "a@tienda.com", "Hola", 1)).collect();
+        store.save_batch(account, &batch, &SyncState::default()).unwrap();
+        let ids: Vec<_> = store
+            .select_trash_targets(&trash(&["a@tienda.com"], TrashScope::All))
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.id)
+            .collect();
+        store.put_body(ids[0], &body(&"x".repeat(100))).unwrap();
+        store.put_body(ids[1], &body(&"x".repeat(100))).unwrap();
+        ids
+    };
+    let store = SqliteStore::open(&path).unwrap().with_body_limit(250);
+    store.put_body(ids[2], &body(&"x".repeat(100))).unwrap();
+    assert!(store.body(ids[2]).unwrap().is_some());
+    assert!(store.body(ids[0]).unwrap().is_none());
+}

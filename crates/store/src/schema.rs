@@ -7,9 +7,10 @@ use crate::storage;
 
 pub(crate) const SCHEMA_VERSION: i32 = 1;
 
+// AUTOINCREMENT impide reutilizar identificadores: las vistas previas y las operaciones los guardan.
 const V1: &str = "
 CREATE TABLE accounts (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL UNIQUE,
     host TEXT NOT NULL,
     port INTEGER NOT NULL,
@@ -26,7 +27,7 @@ CREATE TABLE sync_state (
     last_sync_at INTEGER
 );
 CREATE TABLE messages (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     uid INTEGER NOT NULL,
     gmail_id INTEGER NOT NULL,
@@ -82,7 +83,6 @@ CREATE TABLE unsubscribes (
 CREATE TABLE protected_senders (
     address TEXT PRIMARY KEY
 );
-CREATE INDEX messages_account_uid ON messages(account_id, uid);
 CREATE INDEX messages_address ON messages(from_address);
 CREATE INDEX messages_domain ON messages(domain_key);
 CREATE INDEX messages_date ON messages(date DESC, id DESC);
@@ -104,8 +104,11 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
         return Ok(());
     }
     if version == 0 {
-        conn.execute_batch(V1).map_err(storage)?;
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
+        // En una transacción: un corte a medias no deja un esquema incompleto.
+        let tx = conn.unchecked_transaction().map_err(storage)?;
+        tx.execute_batch(V1).map_err(storage)?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
+        tx.commit().map_err(storage)?;
         return Ok(());
     }
     Err(GrustError::new(ErrorCode::Storage, "versión de esquema desconocida"))

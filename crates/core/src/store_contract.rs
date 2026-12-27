@@ -109,11 +109,34 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
         ("reinicio y borrado de cuenta", reset_and_remove),
         ("bajas", unsubscribes),
         ("contenido", bodies),
+        ("identificadores sin reutilizar", ids_are_never_reused),
     ];
     for (name, case) in cases {
         println!("contrato: {name}");
         case(make().as_ref());
     }
+}
+
+/// Una vista previa guarda identificadores: si se reutilizan, se movería otro correo.
+fn ids_are_never_reused(store: &dyn Store) {
+    let (one, two) = seed(store);
+    let ids = |store: &dyn Store| -> Vec<MessageId> {
+        let selection = trash(&["a@tienda.com", "b@tienda.com"], TrashScope::All);
+        store.select_trash_targets(&selection).unwrap().messages.iter().map(|m| m.id).collect()
+    };
+    let mut old = ids(store);
+    store.reset_account(one).unwrap();
+    store.reset_account(two).unwrap();
+    let state = SyncState::default();
+    store.save_batch(one, &[message(9, "a@tienda.com", "Otro", 1)], &state).unwrap();
+    let new = ids(store);
+    assert!(new.iter().all(|id| !old.contains(id)), "{new:?} repite {old:?}");
+    old.extend(new);
+    store.remove_missing(one, 1, 9, &[]).unwrap();
+    store.save_batch(one, &[message(10, "a@tienda.com", "Otro", 1)], &state).unwrap();
+    assert!(ids(store).iter().all(|id| !old.contains(id)));
+    store.remove_account(two).unwrap();
+    assert!(store.add_account(&new_account("tres@gmail.com")).unwrap().id > two);
 }
 
 fn accounts(store: &dyn Store) {

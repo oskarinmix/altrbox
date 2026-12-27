@@ -59,9 +59,11 @@ impl SqliteStore {
     fn from_connection(conn: Connection) -> Result<Self> {
         configure(&conn)?;
         schema::migrate(&conn)?;
-        Ok(Self {
-            inner: Mutex::new(Inner { conn, body_limit: DEFAULT_BODY_LIMIT, body_clock: 0 }),
-        })
+        // Continúa la cuenta anterior: si no, lo recién abierto parecería lo más viejo.
+        let body_clock = conn
+            .query_row("SELECT COALESCE(MAX(last_used), 0) FROM bodies", [], |row| row.get(0))
+            .map_err(storage)?;
+        Ok(Self { inner: Mutex::new(Inner { conn, body_limit: DEFAULT_BODY_LIMIT, body_clock }) })
     }
 }
 
