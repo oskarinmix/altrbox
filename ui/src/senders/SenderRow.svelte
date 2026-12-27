@@ -97,6 +97,6 @@
     border: 1px solid currentColor; border-radius: 4px;
   }
   .lock { flex: none; width: 32px; padding: 0; border-color: transparent; background: none; }
-  .lock.off { opacity: 0.35; }
-  .lock:hover, .lock:focus-visible { opacity: 1; }
+  .lock.off { opacity: 0; }
+  li:hover .lock, .lock:focus-visible { opacity: 1; }
 </style>

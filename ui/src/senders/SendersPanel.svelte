@@ -228,15 +228,9 @@
 
 <div class="panel">
   <div class="toolbar">
-    <input type="search" class="search" bind:value={term} placeholder="Buscar remitente"
-      aria-label="Buscar remitente" />
-    <div class="controls">
-      <fieldset>
-        <legend>Agrupar:</legend>
-        <label><input type="radio" value="address" bind:group={session.groupBy} /> Remitente</label>
-        <label><input type="radio" value="domain" bind:group={session.groupBy} /> Dominio</label>
-      </fieldset>
-      <label><input type="checkbox" bind:checked={session.inboxOnly} /> Solo recibidos</label>
+    <div class="top">
+      <input type="search" class="search" bind:value={term} placeholder="Buscar remitente"
+        aria-label="Buscar remitente" />
       <span class="order">
         <label>
           Orden
@@ -252,6 +246,14 @@
           title={descending ? "Descendente" : "Ascendente"}
         >{descending ? "↓" : "↑"}</button>
       </span>
+    </div>
+    <div class="controls">
+      <fieldset>
+        <legend>Agrupar:</legend>
+        <label><input type="radio" value="address" bind:group={session.groupBy} /> Remitente</label>
+        <label><input type="radio" value="domain" bind:group={session.groupBy} /> Dominio</label>
+      </fieldset>
+      <label><input type="checkbox" bind:checked={session.inboxOnly} /> Solo recibidos</label>
     </div>
     <div class="controls">
       <button type="button" onclick={markLoaded} disabled={groups.length === 0}>Marcar todos los cargados</button>
@@ -304,12 +306,13 @@
 <style>
   .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .toolbar { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-bottom: 1px solid var(--border); }
-  .search { width: 100%; }
+  .top { display: flex; gap: 12px; }
+  .search { flex: 1; min-width: 0; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   fieldset { display: flex; gap: 12px; margin: 0; padding: 0; border: 0; }
   legend { float: left; margin-right: 12px; padding: 0; }
   label { display: inline-flex; align-items: center; gap: 4px; }
-  .order { display: inline-flex; gap: 4px; margin-left: auto; }
+  .order { display: inline-flex; gap: 4px; }
   .summary { margin-left: auto; font-size: 12px; }
   .failure { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; }
   .viewport { flex: 1; min-height: 0; overflow-y: auto; }

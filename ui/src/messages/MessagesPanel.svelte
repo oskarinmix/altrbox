@@ -135,14 +135,22 @@
   function openTrash() {
     trash = {
       ...scopeNow(),
-      target: checked.size > 0
-        ? { type: "messages", ids: [...checked] }
-        : { type: "senders", ...sendersNow(chosen) },
+      // Con un correo abierto la acción es solo sobre él.
+      target: reading
+        ? { type: "messages", ids: [reading.id] }
+        : checked.size > 0
+          ? { type: "messages", ids: [...checked] }
+          : { type: "senders", ...sendersNow(chosen) },
     };
   }
 
   function trashDone() {
     trash = null;
+    if (reading) {
+      checked.delete(reading.id);
+      reading = null;
+      return;
+    }
     session.selected = [];
     checked.clear();
   }
@@ -178,7 +186,7 @@
       </div>
       <div class="actions">
         <button class="danger" onclick={openTrash}>
-          {checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : "A la papelera"}
+          {reading ? "Mandar este a la papelera" : checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : "A la papelera"}
         </button>
         {#if unsubscribable.length > 0}
           <button onclick={() => (unsubscribe = { ...scopeNow(), ...sendersNow(unsubscribable) })}>Darse de baja</button>
@@ -202,7 +210,7 @@
                   onchange={(event) => (event.currentTarget.checked ? checked.add(row.id) : checked.delete(row.id))}
                 />
                 <button data-id={row.id} onclick={() => (reading = row)}>
-                  <span class="subject">{row.subject || "(sin asunto)"}</span>
+                  <span class={["subject", { unread: !row.seen }]}>{row.subject || "(sin asunto)"}</span>
                   {#if row.transactional}<span class="warning" role="img" aria-label="Parece un recibo, pedido o código" title="Parece un recibo, pedido o código">⚠</span>{/if}
                   {#if row.flagged}<span class="warning" role="img" aria-label="Destacado" title="Destacado">★</span>{/if}
                   <span class="date muted num">{formatDate(row.date)}</span>
@@ -268,6 +276,7 @@
   li.selected { background: var(--selected); }
   li button { display: flex; flex: 1; min-width: 0; gap: 8px; align-items: center; min-height: var(--row); background: none; border: 0; text-align: left; }
   .subject { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .unread { font-weight: 600; }
   .date { white-space: nowrap; }
   .state { margin: 0; padding: 12px; }
 </style>

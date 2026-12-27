@@ -164,3 +164,19 @@ test("darse de baja solo si alguno lo permite, y luego papelera de los mismos", 
   const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
   expect(selection.target).toMatchObject({ type: "senders", keys: [NEWS] });
 });
+
+test("con un correo abierto la papelera solo manda ese y conserva lo marcado", async () => {
+  const { backend, session, group, user } = await setup(NEWS);
+  session.selected = [group(PEOPLE)];
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  await user.click(within(rows()[3]!).getByRole("button"));
+  await user.click(screen.getByRole("button", { name: "Mandar este a la papelera" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(/Total: 1 correo/);
+  await user.click(within(dialog).getByRole("button", { name: "Mandar 1 a la papelera" }));
+  await waitFor(() => expect(rows()).toHaveLength(29));
+  expect(screen.queryByTitle("Contenido del correo")).not.toBeInTheDocument();
+  expect(session.selected.map((g) => g.key)).toEqual([PEOPLE]);
+  const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(selection.target).toMatchObject({ type: "messages" });
+});

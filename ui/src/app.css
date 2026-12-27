@@ -22,6 +22,7 @@ button, select, input:not([type="checkbox"], [type="radio"]) {
   min-height: 32px; padding: 0 12px; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius);
 }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 button { cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.danger { color: var(--danger); border-color: currentColor; }
