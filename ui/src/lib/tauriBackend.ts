@@ -7,6 +7,7 @@ export const tauriBackend: Backend = {
   reconnectAccount: (accountId, password) => invoke("reconnect_account", { accountId, password }),
   listAccounts: () => invoke("list_accounts"),
   removeAccount: (accountId) => invoke("remove_account", { accountId }),
+  passwordsPersist: () => invoke("passwords_persist"),
   syncNow: () => invoke("sync_now"),
   listSenders: (query) => invoke("list_senders", { query }),
   listMessages: (query) => invoke("list_messages", { query }),

@@ -73,9 +73,7 @@
   /** La lista puede llegar después que un evento: lo ya conocido es más nuevo. */
   async function load() {
     const listed = await backend.listOperations();
-    // Las terminadas en sesiones anteriores ya no interesan.
-    const open = listed.filter((op) => !["done", "undone", "cancelled"].includes(op.state));
-    for (const op of open) if (!operations.some((o) => o.id === op.id)) apply(op);
+    for (const op of listed) if (!operations.some((o) => o.id === op.id)) apply(op);
     announcement = operations.map(describe).join(" ");
   }
 

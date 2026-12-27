@@ -67,3 +67,10 @@ test("bloquea el botón mientras conecta", async () => {
   finish();
   await vi.waitFor(() => expect(submit()).toBeEnabled());
 });
+
+test("avisa si la contraseña no se podrá guardar", async () => {
+  const backend = createMockBackend();
+  backend.passwordsPersist = async () => false;
+  await setup(Welcome, { backend });
+  expect(await screen.findByText(/no tiene un llavero disponible/)).toBeVisible();
+});

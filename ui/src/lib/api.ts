@@ -175,6 +175,8 @@ export interface Backend {
   reconnectAccount(accountId: number, password: string): Promise<void>;
   listAccounts(): Promise<Account[]>;
   removeAccount(accountId: number): Promise<void>;
+  /** `false`: no hay llavero y la contraseña se pide en cada inicio. */
+  passwordsPersist(): Promise<boolean>;
   syncNow(): Promise<void>;
   listSenders(query: SenderQuery): Promise<SenderPage>;
   listMessages(query: MessageQuery): Promise<MessagePage>;

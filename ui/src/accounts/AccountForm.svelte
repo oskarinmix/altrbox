@@ -16,6 +16,8 @@
   let email = $state("");
   let password = $state("");
   let failure = $state<string | null>(null);
+  let persists = $state(true);
+  session.backend.passwordsPersist().then((value) => (persists = value), () => {});
 
   const open = (event: MouseEvent) => {
     event.preventDefault();
@@ -76,8 +78,12 @@
     data-focus={account ? true : undefined} bind:value={password} readonly={busy}
   />
   <p class="muted">
-    Se guarda en el llavero del sistema, no en los archivos de Grust. Puedes revocarla en Google cuando
-    quieras.
+    {#if persists}
+      Se guarda en el llavero del sistema, no en los archivos de Grust.
+    {:else}
+      Este equipo no tiene un llavero disponible: Grust no la guarda y la pedirá en cada inicio.
+    {/if}
+    Puedes revocarla en Google cuando quieras.
   </p>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <div class="actions">

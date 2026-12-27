@@ -144,6 +144,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       emit({ type: "accountStatusChanged", accountId, status: "ok" });
     },
     listAccounts: async () => accounts,
+    passwordsPersist: async () => true,
     async removeAccount(accountId) {
       accounts = accounts.filter((a) => a.id !== accountId);
       messages = messages.filter((m) => m.accountId !== accountId);
