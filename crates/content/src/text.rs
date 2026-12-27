@@ -53,10 +53,15 @@ fn linkify_and_escape(line: &str) -> String {
 }
 
 fn url_at(input: &str) -> Option<usize> {
-    let lower = input.get(..8).unwrap_or(input).to_ascii_lowercase();
-    let prefix = if lower.starts_with("https://") {
+    let starts = |scheme: &str| {
+        input
+            .as_bytes()
+            .get(..scheme.len())
+            .is_some_and(|b| b.eq_ignore_ascii_case(scheme.as_bytes()))
+    };
+    let prefix = if starts("https://") {
         8
-    } else if lower.starts_with("http://") {
+    } else if starts("http://") {
         7
     } else {
         return None;

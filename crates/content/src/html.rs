@@ -19,14 +19,18 @@ const MAX_CID_BYTES: usize = 10 * 1024 * 1024;
 const MAX_DEPTH: usize = 256;
 
 const DROP_WITH_CONTENT: &[&str] = &[
-    "script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math", "title",
+    "script", "style", "iframe", "object", "noscript", "template", "svg", "math", "title",
     "textarea", "xmp", "noembed", "noframes",
 ];
 
 const DROP_TAGS: &[&str] = &[
-    "form", "input", "button", "meta", "base", "link", "frame", "frameset", "applet", "select",
-    "option", "optgroup", "datalist", "keygen", "output", "dialog",
+    "embed", "form", "input", "button", "meta", "base", "link", "frame", "frameset", "applet",
+    "select", "option", "optgroup", "datalist", "keygen", "output", "dialog",
 ];
+
+// Suelen quedar sin cerrar y no se anidan sin otra etiqueta que sí cuenta.
+const OPTIONAL_END_TAGS: &[&str] =
+    &["p", "li", "dt", "dd", "tr", "td", "th", "thead", "tbody", "tfoot", "colgroup"];
 
 const VOID_TAGS: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
@@ -78,7 +82,8 @@ impl RewriteSink {
         if DROP_TAGS.contains(&name) || DROP_WITH_CONTENT.contains(&name) {
             return;
         }
-        if self.depth.get() >= MAX_DEPTH {
+        let nests = !VOID_TAGS.contains(&name) && !OPTIONAL_END_TAGS.contains(&name);
+        if nests && self.depth.get() >= MAX_DEPTH {
             self.skip_depth.set(self.skip_depth.get() + 1);
             return;
         }
@@ -93,7 +98,7 @@ impl RewriteSink {
             out.push('"');
         }
         out.push('>');
-        if !VOID_TAGS.contains(&name) && !tag.self_closing {
+        if nests {
             self.depth.set(self.depth.get() + 1);
         }
     }
@@ -102,15 +107,15 @@ impl RewriteSink {
         if DROP_TAGS.contains(&name) || DROP_WITH_CONTENT.contains(&name) {
             return;
         }
-        if self.skip_depth.get() > 0 {
-            self.skip_depth.set(self.skip_depth.get() - 1);
-            return;
-        }
         if VOID_TAGS.contains(&name) {
             return;
         }
-        if self.depth.get() > 0 {
-            self.depth.set(self.depth.get() - 1);
+        if !OPTIONAL_END_TAGS.contains(&name) {
+            if self.skip_depth.get() > 0 {
+                self.skip_depth.set(self.skip_depth.get() - 1);
+                return;
+            }
+            self.depth.set(self.depth.get().saturating_sub(1));
         }
         let mut out = self.output.borrow_mut();
         out.push_str("</");
@@ -129,6 +134,9 @@ impl TokenSink for RewriteSink {
                 if let Some(kind) = raw_kind(&name) {
                     *self.drop_until.borrow_mut() = Some(name);
                     return TokenSinkResult::RawData(kind);
+                }
+                if tag.self_closing && matches!(name.as_str(), "svg" | "math") {
+                    return TokenSinkResult::Continue;
                 }
                 if DROP_WITH_CONTENT.contains(&name.as_str()) {
                     *self.drop_until.borrow_mut() = Some(name);
@@ -356,7 +364,6 @@ pub fn sanitize_html(html: &str) -> String {
         .add_tag_attributes("img", ["data-remote-src", "src", "alt", "width", "height", "align"]);
     builder.url_schemes(HashSet::from(["http", "https", "mailto", "data"]));
     builder.url_relative(UrlRelative::Deny);
-    builder.filter_style_properties(crate::css::ALLOWED_FOR_AMMONIA.iter().copied().collect());
     builder.attribute_filter(|element, attribute, value| {
         if attribute.starts_with("on") {
             return None;

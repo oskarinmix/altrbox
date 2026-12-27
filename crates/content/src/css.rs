@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use cssparser::{Parser, ToCss, Token};
+use cssparser::{Parser, Token};
 
 const ALLOWED_PROPERTIES: &[&str] = &[
     "background",
@@ -52,8 +52,6 @@ const ALLOWED_PROPERTIES: &[&str] = &[
     "width",
 ];
 
-pub const ALLOWED_FOR_AMMONIA: &[&str] = ALLOWED_PROPERTIES;
-
 fn allowed() -> &'static HashSet<&'static str> {
     static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
     SET.get_or_init(|| ALLOWED_PROPERTIES.iter().copied().collect())
@@ -84,7 +82,8 @@ pub fn sanitize_style_attribute(style: &str) -> Option<String> {
         }
 
         let property = name.to_ascii_lowercase();
-        let mut value = String::new();
+        let start = parser.position();
+        let mut end = start;
         let mut dangerous = false;
         loop {
             let token = match parser.next_including_whitespace_and_comments() {
@@ -94,15 +93,14 @@ pub fn sanitize_style_attribute(style: &str) -> Option<String> {
             if token_loads_remote(&token, &mut parser) {
                 dangerous = true;
             }
-            if token.to_css(&mut value).is_err() {
-                dangerous = true;
-            }
+            // Al leer una función se consume su contenido: se copia el texto original.
+            end = parser.position();
         }
 
         if dangerous || !allowed().contains(property.as_str()) {
             continue;
         }
-        let value = value.trim();
+        let value = parser.slice(start..end).trim();
         if value.is_empty() {
             continue;
         }
@@ -112,29 +110,9 @@ pub fn sanitize_style_attribute(style: &str) -> Option<String> {
     if kept.is_empty() { None } else { Some(kept.join(";")) }
 }
 
+/// `Parser` salta por sí solo el contenido de los bloques en los que no se entra.
 fn skip_declaration(parser: &mut Parser<'_>) {
-    loop {
-        let token = match parser.next_including_whitespace_and_comments() {
-            Ok(Token::Semicolon) | Err(_) => break,
-            Ok(token) => token.clone(),
-        };
-        if is_nested_block(&token) {
-            let _ = parser.parse_nested_block(|nested| {
-                skip_declaration(nested);
-                Ok::<_, cssparser::ParseError<()>>(())
-            });
-        }
-    }
-}
-
-fn is_nested_block(token: &Token<'_>) -> bool {
-    matches!(
-        token,
-        Token::Function(_)
-            | Token::ParenthesisBlock
-            | Token::SquareBracketBlock
-            | Token::CurlyBracketBlock
-    )
+    while !matches!(parser.next(), Ok(Token::Semicolon) | Err(_)) {}
 }
 
 fn token_loads_remote(token: &Token<'_>, parser: &mut Parser<'_>) -> bool {

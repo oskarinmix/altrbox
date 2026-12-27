@@ -481,3 +481,48 @@ fn robustness_empty_truncated_charset_nested_and_large() {
         assert!(elapsed < Duration::from_secs(5), "tardó {elapsed:?} en release");
     }
 }
+
+#[test]
+fn keeps_css_functions_and_following_declarations() {
+    let rendered = render_html(
+        r#"<p style="color:rgb(1, 2, 3); width:calc(100% - (2px * 3)); margin:0">A</p>"#,
+    );
+    for expected in ["rgb(1, 2, 3)", "calc(100% - (2px * 3))", "margin:0"] {
+        assert!(rendered.html.contains(expected), "falta {expected} en {}", rendered.html);
+    }
+}
+
+#[test]
+fn embed_and_empty_svg_do_not_hide_the_rest() {
+    let rendered = render_html(r#"<embed src="https://e.example/"><p>uno</p><svg/><p>dos</p>"#);
+    assert!(rendered.html.contains("uno"), "{}", rendered.html);
+    assert!(rendered.html.contains("dos"), "{}", rendered.html);
+}
+
+#[test]
+fn deeply_nested_css_does_not_crash() {
+    let deep = "(".repeat(200_000);
+    for style in [format!("color:{deep}"), format!("color {deep}"), format!("color:a{deep}")] {
+        let rendered = render_html(&format!(r#"<p style="{style}">hola</p>"#));
+        assert!(rendered.html.contains("hola"));
+        assert!(!rendered.html.contains("(("));
+    }
+}
+
+#[test]
+fn many_unclosed_tags_keep_links_and_images() {
+    let html = format!(
+        "{}<a href=\"https://tienda.example/\">fin</a><img src=\"https://cdn.example/a.png\">",
+        "<p>uno<br>".repeat(1000)
+    );
+    let rendered = render_html(&html);
+    assert!(rendered.html.contains("href=\"https://tienda.example/\""));
+    assert!(rendered.html.contains("data-remote-src"));
+}
+
+#[test]
+fn long_accented_line_is_fast() {
+    let start = Instant::now();
+    renderer().render(&text_mail(&"añ".repeat(400_000))).expect("texto");
+    assert!(start.elapsed() < Duration::from_secs(5), "tardó {:?}", start.elapsed());
+}
