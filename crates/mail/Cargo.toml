@@ -11,9 +11,10 @@ workspace = true
 grust-core.workspace = true
 async-imap.workspace = true
 async-trait.workspace = true
-futures.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 mail-parser.workspace = true
 rustls-platform-verifier = "0.7"
 tokio.workspace = true
 tokio-rustls = "0.26"
-tracing.workspace = true
+# async-imap registra las órdenes y respuestas completas en TRACE.
+log = { version = "0.4", features = ["max_level_debug"] }
