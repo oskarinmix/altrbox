@@ -1,0 +1,28 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Backend, EngineEvent } from "./api";
+
+export const tauriBackend: Backend = {
+  addAccount: (email, password) => invoke("add_account", { email, password }),
+  reconnectAccount: (accountId, password) => invoke("reconnect_account", { accountId, password }),
+  listAccounts: () => invoke("list_accounts"),
+  removeAccount: (accountId) => invoke("remove_account", { accountId }),
+  syncNow: () => invoke("sync_now"),
+  listSenders: (query) => invoke("list_senders", { query }),
+  listMessages: (query) => invoke("list_messages", { query }),
+  openMessage: (messageId) => invoke("open_message", { messageId }),
+  loadRemoteImages: (messageId) => invoke("load_remote_images", { messageId }),
+  previewTrash: (selection) => invoke("preview_trash", { selection }),
+  confirmTrash: (previewId, acceptTransactional) =>
+    invoke("confirm_trash", { previewId, acceptTransactional }),
+  undoOperation: (operationId) => invoke("undo_operation", { operationId }),
+  resumeOperation: (operationId) => invoke("resume_operation", { operationId }),
+  listOperations: () => invoke("list_operations"),
+  previewUnsubscribe: (accountIds, groupBy, keys) =>
+    invoke("preview_unsubscribe", { accountIds, groupBy, keys }),
+  confirmUnsubscribe: (previewId) => invoke("confirm_unsubscribe", { previewId }),
+  setSenderProtected: (addresses, isProtected) =>
+    invoke("set_sender_protected", { addresses, isProtected }),
+  openExternal: (url) => invoke("open_external", { url }),
+  onEvent: (listener) => listen<EngineEvent>("engine", (event) => listener(event.payload)),
+};

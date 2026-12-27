@@ -1,0 +1,118 @@
+//! Interfaces entre módulos. `engine` solo conoce estas, nunca las implementaciones.
+
+use async_trait::async_trait;
+
+use crate::{error::Result, types::*};
+
+#[async_trait]
+pub trait MailConnector: Send + Sync {
+    /// Conecta e inicia sesión. `AuthFailed` si se rechaza la contraseña.
+    async fn connect(&self, credentials: &Credentials) -> Result<Box<dyn MailSession>>;
+}
+
+/// Una conexión IMAP. Tras un error `Network` la sesión se descarta.
+#[async_trait]
+pub trait MailSession: Send {
+    /// `AllMailHidden` si no aparece la carpeta `\All`.
+    async fn folders(&mut self) -> Result<MailFolders>;
+    /// Selecciona "Todos". Los demás métodos actúan sobre ella.
+    async fn open_all_mail(&mut self, folder: &str) -> Result<MailboxStatus>;
+    /// UID existentes en `first..=last`, en orden ascendente.
+    async fn list_uids(&mut self, first: u32, last: u32) -> Result<Vec<u32>>;
+    /// No marca como leído. Omite los UID que ya no existen.
+    async fn fetch_headers(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>>;
+    async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>>;
+    /// Correo completo, sin marcarlo como leído. `NotFound` si ya no existe.
+    async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>>;
+    async fn mark_seen(&mut self, uid: u32) -> Result<()>;
+    /// `UID MOVE`. Nunca usa EXPUNGE ni `\Deleted`; sin MOVE devuelve `Unsupported`.
+    async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()>;
+}
+
+pub trait SecretStore: Send + Sync {
+    fn set(&self, email: &str, password: &Secret) -> Result<()>;
+    /// `NotFound` si no hay contraseña guardada.
+    fn get(&self, email: &str) -> Result<Secret>;
+    /// Borrar algo que no existe no es un error.
+    fn delete(&self, email: &str) -> Result<()>;
+}
+
+pub trait ContentRenderer: Send + Sync {
+    fn render(&self, raw: &[u8]) -> Result<RenderedMessage>;
+    /// Sustituye `data-remote-src` por `src="data:…"` en las imágenes recibidas.
+    fn with_images(&self, html: &str, images: &[FetchedImage]) -> String;
+}
+
+/// Únicas conexiones web de la app. Aplica las protecciones de la sección 6 del diseño.
+#[async_trait]
+pub trait WebActions: Send + Sync {
+    fn unsubscribe_method(&self, headers: &UnsubscribeHeaders) -> UnsubscribeMethod;
+    async fn one_click_unsubscribe(&self, url: &str) -> Result<()>;
+    async fn fetch_image(&self, url: &str) -> Result<FetchedImage>;
+}
+
+pub trait Clock: Send + Sync {
+    fn now(&self) -> i64;
+}
+
+/// Síncrona: `engine` la llama desde `spawn_blocking`.
+/// `store_contract` define su comportamiento exacto.
+pub trait Store: Send + Sync {
+    /// `AlreadyExists` si la dirección ya está.
+    fn add_account(&self, account: &NewAccount) -> Result<Account>;
+    fn list_accounts(&self) -> Result<Vec<Account>>;
+    fn account(&self, id: AccountId) -> Result<Account>;
+    fn set_account_status(&self, id: AccountId, status: AccountStatus) -> Result<()>;
+    fn set_account_folders(&self, id: AccountId, folders: &MailFolders) -> Result<()>;
+    /// Borra todos sus datos. Sus elementos pendientes pasan a `Skipped` como en `reset_account`.
+    fn remove_account(&self, id: AccountId) -> Result<Vec<OperationId>>;
+
+    fn sync_state(&self, id: AccountId) -> Result<SyncState>;
+    /// Guarda lote y avance en una transacción. Ignora los `outgoing`. Repetirlo no duplica.
+    fn save_batch(&self, id: AccountId, batch: &[RemoteMessage], state: &SyncState) -> Result<()>;
+    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<()>;
+    /// Borra los guardados en `first..=last` que no estén en `present`.
+    fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32>;
+    /// Tras cambiar UIDVALIDITY: borra correos y avance. Los elementos pendientes de la cuenta
+    /// pasan a `Skipped`; las operaciones activas sin pendientes pasan a `Cancelled`.
+    /// Devuelve las operaciones afectadas.
+    fn reset_account(&self, id: AccountId) -> Result<Vec<OperationId>>;
+
+    fn list_senders(&self, query: &SenderQuery) -> Result<SenderPage>;
+    fn list_messages(&self, query: &MessageQuery) -> Result<MessagePage>;
+    fn message(&self, id: MessageId) -> Result<MessageRow>;
+    fn mark_seen(&self, id: MessageId) -> Result<()>;
+    fn body(&self, id: MessageId) -> Result<Option<RenderedMessage>>;
+    fn put_body(&self, id: MessageId, body: &RenderedMessage) -> Result<()>;
+
+    /// Correos visibles que cumplen la selección, sin protegidos ni, si toca, destacados.
+    fn select_trash_targets(&self, selection: &TrashSelection) -> Result<TrashTargets>;
+    fn create_operation(&self, operation: &NewOperation) -> Result<Operation>;
+    fn operation(&self, id: OperationId) -> Result<Operation>;
+    fn list_operations(&self, states: &[OperationState]) -> Result<Vec<Operation>>;
+    /// Cambio atómico. `false` si el estado actual no está en `from`.
+    fn transition_operation(
+        &self,
+        id: OperationId,
+        from: &[OperationState],
+        to: OperationState,
+        error: Option<&str>,
+    ) -> Result<bool>;
+    fn pending_items(&self, id: OperationId) -> Result<Vec<OperationItem>>;
+    /// `Moved` borra además el correo guardado.
+    fn finish_items(&self, id: OperationId, ids: &[MessageId], state: ItemState) -> Result<()>;
+    /// Pasa a `Skipped` los pendientes que ahora están protegidos, o destacados si no se incluían.
+    fn skip_ineligible_items(&self, id: OperationId) -> Result<u32>;
+    /// `Failed` vuelve a `Pending`.
+    fn retry_failed_items(&self, id: OperationId) -> Result<u32>;
+
+    /// Cabeceras del correo más reciente que las tenga, por cuenta y dirección.
+    fn unsubscribe_sources(
+        &self,
+        account_ids: Option<&[AccountId]>,
+        group_by: GroupBy,
+        keys: &[String],
+    ) -> Result<Vec<UnsubscribeSource>>;
+    fn record_unsubscribe(&self, result: &UnsubscribeResult, at: i64) -> Result<()>;
+    fn set_protected(&self, addresses: &[String], protected: bool) -> Result<()>;
+}

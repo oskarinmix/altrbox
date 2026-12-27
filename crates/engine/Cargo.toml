@@ -1,0 +1,18 @@
+[package]
+name = "grust-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+grust-core.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+grust-core = { workspace = true, features = ["fakes"] }
+tokio = { workspace = true, features = ["test-util"] }

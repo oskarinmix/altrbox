@@ -1,0 +1,389 @@
+//! Comportamiento exigido a cualquier `Store`. Lo pasan `FakeStore` y la versión SQLite.
+
+use crate::{ErrorCode, ports::Store, types::*};
+
+pub fn message(uid: u32, from: &str, subject: &str, date: i64) -> RemoteMessage {
+    RemoteMessage {
+        uid,
+        gmail_id: u64::MAX - u64::from(uid),
+        from_name: Some(format!("Nombre {from}")),
+        from_address: from.into(),
+        subject: subject.into(),
+        date,
+        size: 100,
+        seen: false,
+        flagged: false,
+        in_inbox: true,
+        outgoing: false,
+        unsubscribe: None,
+    }
+}
+
+pub fn new_account(email: &str) -> NewAccount {
+    NewAccount {
+        email: email.into(),
+        host: "imap.gmail.com".into(),
+        port: 993,
+        folders: MailFolders { all_mail: "[Gmail]/Todos".into(), trash: "[Gmail]/Papelera".into() },
+    }
+}
+
+pub fn senders(group_by: GroupBy) -> SenderQuery {
+    SenderQuery {
+        account_ids: None,
+        group_by,
+        inbox_only: false,
+        search: None,
+        sort: SenderSort::Count,
+        descending: true,
+        offset: 0,
+        limit: 100,
+    }
+}
+
+pub fn trash(keys: &[&str], scope: TrashScope) -> TrashSelection {
+    TrashSelection {
+        account_ids: None,
+        inbox_only: false,
+        target: TrashTarget::Senders {
+            group_by: GroupBy::Address,
+            keys: keys.iter().map(|k| k.to_string()).collect(),
+            scope,
+            include_flagged: false,
+        },
+    }
+}
+
+fn uids(store: &dyn Store, selection: &TrashSelection) -> Vec<u32> {
+    store.select_trash_targets(selection).unwrap().messages.iter().map(|m| m.uid).collect()
+}
+
+fn total(store: &dyn Store) -> u32 {
+    store.list_senders(&senders(GroupBy::Address)).unwrap().total_messages
+}
+
+/// Cuenta 1: 1–3 de a@tienda.com, 4 de b@tienda.com (archivado). Cuenta 2: 1 de a@tienda.com.
+fn seed(store: &dyn Store) -> (AccountId, AccountId) {
+    let one = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
+    let two = store.add_account(&new_account("dos@gmail.com")).unwrap().id;
+    let mut archived = message(4, "b@tienda.com", "Tu pedido 9", 40);
+    archived.in_inbox = false;
+    archived.seen = true;
+    let batch = [
+        message(1, "A@Tienda.com", "Rebajas", 10),
+        message(2, "a@tienda.com", "Novedades", 20),
+        message(3, "a@tienda.com", "Último día", 30),
+        archived,
+    ];
+    let state = SyncState { uid_validity: Some(7), highest_uid: Some(4), ..Default::default() };
+    store.save_batch(one, &batch, &state).unwrap();
+    store.save_batch(two, &[message(1, "a@tienda.com", "Hola", 50)], &state).unwrap();
+    (one, two)
+}
+
+fn operation(store: &dyn Store, selection: &TrashSelection) -> (Operation, Vec<MessageId>) {
+    let ids: Vec<_> =
+        store.select_trash_targets(selection).unwrap().messages.iter().map(|m| m.id).collect();
+    let new = NewOperation {
+        message_ids: ids.clone(),
+        include_flagged: selection.includes_flagged(),
+        created_at: 100,
+        execute_after: 110,
+    };
+    (store.create_operation(&new).unwrap(), ids)
+}
+
+type Case = (&'static str, fn(&dyn Store));
+
+/// `make` devuelve un almacén vacío cada vez.
+pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
+    let cases: &[Case] = &[
+        ("cuentas", accounts),
+        ("agrupación", grouping),
+        ("búsqueda, orden y páginas", search_sort_and_paging),
+        ("lotes repetidos y enviados", batches),
+        ("novedades y desaparecidos", flags_and_missing),
+        ("selección para papelera", trash_selection),
+        ("operación completa", operation_lifecycle),
+        ("comprobación antes de ejecutar", ineligible_items),
+        ("reinicio y borrado de cuenta", reset_and_remove),
+        ("bajas", unsubscribes),
+        ("contenido", bodies),
+    ];
+    for (name, case) in cases {
+        println!("contrato: {name}");
+        case(make().as_ref());
+    }
+}
+
+fn accounts(store: &dyn Store) {
+    let account = store.add_account(&new_account("uno@gmail.com")).unwrap();
+    assert_eq!(account.status, AccountStatus::Ok);
+    assert_eq!(account.folders.as_ref().unwrap().trash, "[Gmail]/Papelera");
+    let repeated = store.add_account(&new_account("uno@gmail.com")).unwrap_err();
+    assert_eq!(repeated.code, ErrorCode::AlreadyExists);
+    store.set_account_status(account.id, AccountStatus::NeedsReconnect).unwrap();
+    assert_eq!(store.list_accounts().unwrap()[0].status, AccountStatus::NeedsReconnect);
+    assert_eq!(store.account(999).unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(store.sync_state(account.id).unwrap(), SyncState::default());
+}
+
+fn grouping(store: &dyn Store) {
+    let (one, two) = seed(store);
+    let page = store.list_senders(&senders(GroupBy::Address)).unwrap();
+    assert_eq!((page.total_groups, page.total_messages), (2, 5));
+    let a = &page.groups[0];
+    assert_eq!((a.key.as_str(), a.count, a.unread, a.size_bytes), ("a@tienda.com", 4, 4, 400));
+    assert_eq!((a.last_date, a.transactional), (50, false));
+    assert_eq!(
+        a.per_account,
+        [AccountCount { account_id: one, count: 3 }, AccountCount { account_id: two, count: 1 }]
+    );
+    assert_eq!((page.groups[1].unread, page.groups[1].transactional), (0, true));
+
+    let page = store.list_senders(&senders(GroupBy::Domain)).unwrap();
+    assert_eq!(page.total_groups, 1);
+    assert_eq!(page.groups[0].key, "tienda.com");
+    assert_eq!(page.groups[0].addresses, ["a@tienda.com", "b@tienda.com"]);
+
+    let inbox = SenderQuery { inbox_only: true, ..senders(GroupBy::Address) };
+    assert_eq!(store.list_senders(&inbox).unwrap().total_messages, 4);
+    let second = SenderQuery { account_ids: Some(vec![two]), ..senders(GroupBy::Address) };
+    assert_eq!(store.list_senders(&second).unwrap().total_messages, 1);
+
+    store.save_batch(two, &[message(2, "roto", "x", 1)], &SyncState::default()).unwrap();
+    let page = store.list_senders(&second).unwrap();
+    assert!(page.groups.iter().any(|g| g.key.is_empty() && g.count == 1));
+}
+
+fn search_sort_and_paging(store: &dyn Store) {
+    seed(store);
+    let base = senders(GroupBy::Address);
+    let keys = |q: &SenderQuery| -> Vec<String> {
+        store.list_senders(q).unwrap().groups.into_iter().map(|g| g.key).collect()
+    };
+    assert_eq!(
+        keys(&SenderQuery { search: Some(" B@TIEN ".into()), ..base.clone() }),
+        ["b@tienda.com"]
+    );
+    // `%` y `_` son texto, no comodines.
+    assert!(keys(&SenderQuery { search: Some("%".into()), ..base.clone() }).is_empty());
+    assert!(keys(&SenderQuery { search: Some("a_tienda".into()), ..base.clone() }).is_empty());
+    let by_name = SenderQuery { sort: SenderSort::Name, descending: false, ..base.clone() };
+    assert_eq!(keys(&by_name), ["a@tienda.com", "b@tienda.com"]);
+    let second = SenderQuery { offset: 1, limit: 1, ..by_name };
+    assert_eq!(keys(&second), ["b@tienda.com"]);
+    assert_eq!(store.list_senders(&second).unwrap().total_groups, 2);
+
+    let messages = MessageQuery {
+        account_ids: None,
+        group_by: GroupBy::Address,
+        key: "a@tienda.com".into(),
+        inbox_only: false,
+        offset: 1,
+        limit: 2,
+    };
+    let page = store.list_messages(&messages).unwrap();
+    assert_eq!(page.total, 4);
+    assert_eq!(page.messages.iter().map(|m| m.date).collect::<Vec<_>>(), [30, 20]);
+}
+
+fn batches(store: &dyn Store) {
+    let (one, _) = seed(store);
+    let before = store.list_messages(&MessageQuery {
+        account_ids: Some(vec![one]),
+        group_by: GroupBy::Address,
+        key: "b@tienda.com".into(),
+        inbox_only: false,
+        offset: 0,
+        limit: 10,
+    });
+    let id = before.unwrap().messages[0].id;
+    let mut sent = message(9, "uno@gmail.com", "Enviado", 90);
+    sent.outgoing = true;
+    let state = SyncState {
+        uid_validity: Some(7),
+        highest_uid: Some(9),
+        lowest_uid: Some(1),
+        backfill_done: true,
+        last_sync_at: Some(123),
+    };
+    store.save_batch(one, &[message(4, "b@tienda.com", "Cambiado", 40), sent], &state).unwrap();
+    assert_eq!(total(store), 5);
+    assert_eq!(store.message(id).unwrap().subject, "Cambiado");
+    assert_eq!(store.sync_state(one).unwrap(), state);
+}
+
+fn flags_and_missing(store: &dyn Store) {
+    let (one, two) = seed(store);
+    let flags = RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: false };
+    store.update_flags(one, &[flags]).unwrap();
+    let unread = store.list_senders(&senders(GroupBy::Address)).unwrap().groups[0].unread;
+    assert_eq!(unread, 3);
+    // Fuera del rango no se toca nada.
+    assert_eq!(store.remove_missing(one, 2, 3, &[2]).unwrap(), 1);
+    assert_eq!(total(store), 4);
+    assert_eq!(store.remove_missing(two, 1, 10, &[]).unwrap(), 1);
+    assert_eq!(total(store), 3);
+}
+
+fn trash_selection(store: &dyn Store) {
+    let (one, _) = seed(store);
+    let a = &["a@tienda.com"];
+    assert_eq!(uids(store, &trash(a, TrashScope::All)), [1, 3, 2, 1]);
+    assert_eq!(uids(store, &trash(a, TrashScope::KeepLatest { count: 3 })), [1]);
+    assert_eq!(uids(store, &trash(a, TrashScope::OlderThan { date: 30 })), [2, 1]);
+    let only_one = TrashSelection { account_ids: Some(vec![one]), ..trash(a, TrashScope::All) };
+    assert_eq!(uids(store, &only_one), [3, 2, 1]);
+    assert!(uids(store, &trash(&[], TrashScope::All)).is_empty());
+
+    store
+        .update_flags(one, &[RemoteFlags { uid: 3, seen: true, flagged: true, in_inbox: true }])
+        .unwrap();
+    let targets = store.select_trash_targets(&only_one).unwrap();
+    assert_eq!((targets.messages.len(), targets.skipped_flagged), (2, 1));
+
+    let flagged = store
+        .list_messages(&MessageQuery {
+            account_ids: Some(vec![one]),
+            group_by: GroupBy::Address,
+            key: a[0].into(),
+            inbox_only: false,
+            offset: 0,
+            limit: 1,
+        })
+        .unwrap()
+        .messages[0]
+        .id;
+    let picked = TrashSelection {
+        account_ids: None,
+        inbox_only: false,
+        target: TrashTarget::Messages { ids: vec![flagged] },
+    };
+    assert_eq!(uids(store, &picked), [3]);
+
+    store.set_protected(&["a@tienda.com".into()], true).unwrap();
+    let targets = store.select_trash_targets(&picked).unwrap();
+    assert_eq!((targets.messages.len(), targets.skipped_protected), (0, 1));
+    assert!(store.list_senders(&senders(GroupBy::Address)).unwrap().groups[0].protected);
+}
+
+fn operation_lifecycle(store: &dyn Store) {
+    use OperationState::*;
+    seed(store);
+    let all_a = trash(&["a@tienda.com"], TrashScope::All);
+    let (op, ids) = operation(store, &all_a);
+    assert_eq!((op.state, op.total, op.execute_after), (Waiting, 4, 110));
+    // En espera: ocultos y no se pueden elegir otra vez.
+    assert_eq!(total(store), 1);
+    assert!(uids(store, &all_a).is_empty());
+
+    assert!(store.transition_operation(op.id, &[Waiting], Undone, None).unwrap());
+    assert!(!store.transition_operation(op.id, &[Waiting], Running, None).unwrap());
+    assert_eq!(store.operation(op.id).unwrap().state, Undone);
+    assert_eq!(total(store), 5);
+
+    let (op, _) = operation(store, &all_a);
+    assert!(store.transition_operation(op.id, &[Waiting], Running, None).unwrap());
+    store.finish_items(op.id, &ids[..3], ItemState::Moved).unwrap();
+    store.finish_items(op.id, &ids[3..], ItemState::Failed).unwrap();
+    store.transition_operation(op.id, &[Running], Partial, Some("network")).unwrap();
+    let saved = store.operation(op.id).unwrap();
+    assert_eq!((saved.moved, saved.failed, saved.error.as_deref()), (3, 1, Some("network")));
+    assert_eq!(store.message(ids[0]).unwrap_err().code, ErrorCode::NotFound);
+    // El fallido vuelve a verse.
+    assert_eq!(total(store), 2);
+    assert!(store.pending_items(op.id).unwrap().is_empty());
+
+    assert_eq!(store.retry_failed_items(op.id).unwrap(), 1);
+    assert_eq!(store.pending_items(op.id).unwrap()[0].message_id, ids[3]);
+    assert_eq!(store.list_operations(&[Partial]).unwrap().len(), 1);
+    assert!(store.list_operations(&[Waiting, Running]).unwrap().is_empty());
+}
+
+fn ineligible_items(store: &dyn Store) {
+    let (one, _) = seed(store);
+    let selection = trash(&["a@tienda.com", "b@tienda.com"], TrashScope::All);
+    let (op, _) = operation(store, &selection);
+    store.set_protected(&["b@tienda.com".into()], true).unwrap();
+    store
+        .update_flags(one, &[RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: true }])
+        .unwrap();
+    assert_eq!(store.skip_ineligible_items(op.id).unwrap(), 2);
+    assert_eq!(store.pending_items(op.id).unwrap().len(), 3);
+    assert_eq!(store.operation(op.id).unwrap().skipped, 2);
+    assert_eq!(total(store), 2);
+}
+
+fn reset_and_remove(store: &dyn Store) {
+    let (one, two) = seed(store);
+    let (both, _) = operation(store, &trash(&["a@tienda.com"], TrashScope::All));
+    let (only_one, _) = operation(store, &trash(&["b@tienda.com"], TrashScope::All));
+    let mut affected = store.reset_account(one).unwrap();
+    affected.sort();
+    assert_eq!(affected, [both.id, only_one.id]);
+    // Queda pendiente el correo de la otra cuenta.
+    assert_eq!(store.operation(both.id).unwrap().state, OperationState::Waiting);
+    assert_eq!(store.operation(only_one.id).unwrap().state, OperationState::Cancelled);
+    assert_eq!(store.pending_items(both.id).unwrap().len(), 1);
+    assert_eq!(store.sync_state(one).unwrap(), SyncState::default());
+    assert_eq!(store.account(one).unwrap().id, one);
+
+    assert_eq!(store.remove_account(two).unwrap(), [both.id]);
+    assert_eq!(store.operation(both.id).unwrap().state, OperationState::Cancelled);
+    assert_eq!(store.list_accounts().unwrap().len(), 1);
+    assert_eq!(total(store), 0);
+}
+
+fn unsubscribes(store: &dyn Store) {
+    let (one, two) = seed(store);
+    let with = |uid, date, link: &str| RemoteMessage {
+        unsubscribe: Some(UnsubscribeHeaders {
+            list_unsubscribe: link.into(),
+            list_unsubscribe_post: Some("List-Unsubscribe=One-Click".into()),
+            dkim_pass: true,
+        }),
+        ..message(uid, "a@tienda.com", "Oferta", date)
+    };
+    let batch = [with(20, 200, "<https://t.co/nuevo>"), with(19, 190, "<https://t.co/viejo>")];
+    store.save_batch(one, &batch, &SyncState::default()).unwrap();
+    let keys = ["tienda.com".to_string()];
+    let found = store.unsubscribe_sources(None, GroupBy::Domain, &keys).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].account_id, found[0].address.as_str()), (one, "a@tienda.com"));
+    assert_eq!(found[0].headers, batch[0].unsubscribe.clone().unwrap());
+    assert!(store.unsubscribe_sources(Some(&[two]), GroupBy::Domain, &keys).unwrap().is_empty());
+
+    let mut result = UnsubscribeResult {
+        account_id: one,
+        address: "a@tienda.com".into(),
+        outcome: UnsubscribeOutcome::Failed { code: ErrorCode::Network },
+    };
+    let group = || store.list_senders(&senders(GroupBy::Address)).unwrap().groups[0].clone();
+    store.record_unsubscribe(&result, 500).unwrap();
+    assert_eq!((group().can_unsubscribe, group().unsubscribe_requested_at), (true, None));
+    result.outcome = UnsubscribeOutcome::Requested;
+    store.record_unsubscribe(&result, 600).unwrap();
+    assert_eq!(group().unsubscribe_requested_at, Some(600));
+}
+
+fn bodies(store: &dyn Store) {
+    seed(store);
+    let id =
+        store.select_trash_targets(&trash(&["b@tienda.com"], TrashScope::All)).unwrap().messages[0]
+            .id;
+    assert_eq!(store.body(id).unwrap(), None);
+    let body = RenderedMessage {
+        html: "<p>ñ</p>".into(),
+        remote_images: vec!["https://t.co/a.png".into()],
+        attachments: vec![AttachmentInfo {
+            name: "a.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 5,
+        }],
+    };
+    store.put_body(id, &body).unwrap();
+    assert_eq!(store.body(id).unwrap(), Some(body));
+    store.mark_seen(id).unwrap();
+    assert!(store.message(id).unwrap().seen);
+}

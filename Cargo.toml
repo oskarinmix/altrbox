@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "src-tauri"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+grust-core = { path = "crates/core" }
+grust-store = { path = "crates/store" }
+grust-mail = { path = "crates/mail" }
+grust-content = { path = "crates/content" }
+grust-unsub = { path = "crates/unsub" }
+grust-secrets = { path = "crates/secrets" }
+grust-engine = { path = "crates/engine" }
+ammonia = "4.2"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+async-trait = "0.1"
+base64 = "0.22"
+futures = "0.3"
+mail-parser = "1.1"
+psl = "2.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["net", "io-util", "sync", "macros", "rt", "rt-multi-thread", "time"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,139 @@
+//! Reglas puras sobre remitentes.
+
+const PERSONAL_DOMAINS: &[&str] = &[
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "outlook.es",
+    "hotmail.com",
+    "hotmail.es",
+    "live.com",
+    "msn.com",
+    "yahoo.com",
+    "yahoo.es",
+    "ymail.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "gmx.com",
+    "gmx.net",
+    "gmx.es",
+    "mail.com",
+    "zoho.com",
+    "fastmail.com",
+    "hey.com",
+    "tutanota.com",
+    "yandex.com",
+    "qq.com",
+    "163.com",
+];
+
+const TRANSACTIONAL_WORDS: &[&str] = &[
+    "recibo",
+    "recibos",
+    "factura",
+    "facturas",
+    "pedido",
+    "pedidos",
+    "código",
+    "codigo",
+    "verificación",
+    "verificacion",
+    "contraseña",
+    "reserva",
+    "envío",
+    "envio",
+    "enviado",
+    "pago",
+    "transferencia",
+    "compra",
+    "invoice",
+    "receipt",
+    "receipts",
+    "order",
+    "orders",
+    "verification",
+    "password",
+    "booking",
+    "reservation",
+    "shipped",
+    "delivery",
+    "delivered",
+    "tracking",
+    "payment",
+    "refund",
+    "otp",
+    "2fa",
+    "passcode",
+];
+
+const TRANSACTIONAL_PHRASES: &[&str] =
+    &["security code", "sign-in code", "login code", "one-time", "inicio de sesión"];
+
+/// Minúsculas y sin espacios ni `<>`. Vacío si no tiene forma `usuario@dominio`.
+pub fn normalize_address(raw: &str) -> String {
+    let address = raw.trim().trim_matches(|c| c == '<' || c == '>').trim().to_lowercase();
+    match address.rsplit_once('@') {
+        Some((user, domain))
+            if !user.is_empty()
+                && !domain.is_empty()
+                && !address.chars().any(|c| c.is_whitespace() || c.is_control()) =>
+        {
+            address
+        }
+        _ => String::new(),
+    }
+}
+
+/// Clave para agrupar por dominio. Recibe una dirección ya normalizada.
+pub fn domain_key(address: &str) -> String {
+    let Some((_, domain)) = address.rsplit_once('@') else { return String::new() };
+    let registrable = psl::domain_str(domain).unwrap_or(domain);
+    if PERSONAL_DOMAINS.contains(&registrable) {
+        address.to_owned()
+    } else {
+        registrable.to_owned()
+    }
+}
+
+/// `true` si el asunto parece de recibo, factura, pedido o código. Prefiere avisar de más.
+pub fn looks_transactional(subject: &str) -> bool {
+    let subject = subject.to_lowercase();
+    TRANSACTIONAL_PHRASES.iter().any(|p| subject.contains(p))
+        || subject.split(|c: char| !c.is_alphanumeric()).any(|w| TRANSACTIONAL_WORDS.contains(&w))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_addresses() {
+        assert_eq!(normalize_address(" <News@Tienda.COM> "), "news@tienda.com");
+        for bad in ["", "sin-arroba", "@tienda.com", "ana@", "a b@c.com"] {
+            assert_eq!(normalize_address(bad), "", "{bad}");
+        }
+    }
+
+    #[test]
+    fn groups_by_registrable_domain_except_personal_mail() {
+        assert_eq!(domain_key("a@news.tienda.co.uk"), "tienda.co.uk");
+        assert_eq!(domain_key("b@tienda.co.uk"), "tienda.co.uk");
+        assert_eq!(domain_key("ana@gmail.com"), "ana@gmail.com");
+        assert_eq!(domain_key(""), "");
+    }
+
+    #[test]
+    fn detects_transactional_subjects_by_whole_word() {
+        for yes in ["Tu pedido 1234", "FACTURA de enero", "Your security code is 1", "Código: 99"]
+        {
+            assert!(looks_transactional(yes), "{yes}");
+        }
+        for no in ["Rebajas de invierno", "Cross-border news", "Novedades", ""] {
+            assert!(!looks_transactional(no), "{no}");
+        }
+    }
+}

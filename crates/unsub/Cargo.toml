@@ -1,0 +1,15 @@
+[package]
+name = "grust-unsub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+grust-core.workspace = true
+async-trait.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tokio.workspace = true
+url.workspace = true

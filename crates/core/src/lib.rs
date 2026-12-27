@@ -1,0 +1,14 @@
+//! Tipos, interfaces y reglas puras. Sin red, disco ni base de datos.
+
+pub mod error;
+#[cfg(feature = "fakes")]
+pub mod fakes;
+pub mod ports;
+pub mod sender;
+#[cfg(feature = "fakes")]
+pub mod store_contract;
+pub mod types;
+
+pub use error::{ErrorCode, GrustError, Result};
+pub use ports::*;
+pub use types::*;
