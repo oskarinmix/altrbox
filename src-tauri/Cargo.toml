@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 grust-core.workspace = true
@@ -18,7 +18,7 @@ grust-mail.workspace = true
 grust-secrets.workspace = true
 grust-store.workspace = true
 grust-unsub.workspace = true
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde.workspace = true
 serde_json.workspace = true

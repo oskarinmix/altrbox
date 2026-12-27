@@ -40,6 +40,8 @@ scripts/check.sh
 npm run tauri -- dev
 ```
 
+El instalador se crea con `CI=true npm run tauri -- build`; `CI=true` evita que Tauri controle Finder para decorar la ventana del `.dmg`.
+
 `npm run dev` en `ui/` abre la interfaz con datos de ejemplo, sin Rust.
 
 Las pruebas automáticas no usan cuentas reales ni el llavero del usuario. La prueba del llavero real está marcada con `#[ignore]`.
