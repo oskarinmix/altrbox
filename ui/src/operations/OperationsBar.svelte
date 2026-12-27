@@ -143,6 +143,7 @@
             <button disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.undoOperation(op.id))}>Descartar</button>
           {:else if op.state === "partial" || op.state === "failed"}
             <button disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.resumeOperation(op.id))}>Reintentar</button>
+            <button onclick={() => dismiss(op.id)}>Cerrar aviso</button>
           {:else if op.state === "cancelled"}
             <button onclick={() => dismiss(op.id)}>Cerrar aviso</button>
           {/if}

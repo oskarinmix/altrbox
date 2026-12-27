@@ -81,6 +81,14 @@ test("terminada: el aviso se cierra solo a los 6 s", async () => {
   expect(document.querySelector("li")).toBeNull();
 });
 
+test("fallida: se puede ocultar sin reintentar", async () => {
+  const backend = await start([operation({ state: "failed", failed: 812, error: "network" })]);
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  await fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+  expect(document.querySelector("li")).toBeNull();
+  expect(backend.calls.some((c) => c.method === "resumeOperation")).toBe(false);
+});
+
 test("cancelada: lo explica hasta que se cierra", async () => {
   const backend = await start();
   await change(backend, { state: "cancelled", error: "uid_validity_changed" });
