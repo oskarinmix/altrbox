@@ -1,0 +1,298 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import type { MessageRow, SenderQuery } from "../lib/api";
+import { createMockBackend, type MockBackend } from "../lib/mockBackend";
+import { Session } from "../lib/session.svelte";
+import TestHost from "./TestHost.svelte";
+
+afterEach(() => vi.useRealTimers());
+
+const DATE = Date.UTC(2026, 0, 15, 12) / 1000;
+
+function message(id: number, address: string, extra: Partial<MessageRow> = {}): MessageRow {
+  return {
+    id, accountId: 1, address, name: null, subject: "Hola", date: DATE, size: 1000,
+    seen: true, flagged: false, inInbox: true, transactional: false, ...extra,
+  };
+}
+
+/** `count` remitentes de un correo, ordenables por nombre. */
+const many = (count: number) =>
+  Array.from({ length: count }, (_, i) => message(i + 1, `r${String(i).padStart(5, "0")}@x.test`));
+
+async function setup(backend: MockBackend = createMockBackend()) {
+  const session = new Session(backend);
+  await session.start();
+  const view = render(TestHost, { session });
+  return { backend, session, view, user: userEvent.setup() };
+}
+
+const queries = (backend: MockBackend) =>
+  backend.calls.filter((c) => c.method === "listSenders").map((c) => c.args[0] as SenderQuery);
+const row = (address: string) => screen.getByText(address, { selector: ".address" }).closest("li")!;
+const box = (address: string) => within(row(address)).getByRole("checkbox");
+const open = (address: string) => within(row(address)).getByRole("button", { name: /^Ver correos/ });
+const addresses = () => [...document.querySelectorAll("li .address")].map((e) => e.textContent);
+const keys = (session: Session) => session.selected.map((g) => g.key);
+const found = (address: string) => screen.findByText(address, { selector: ".address" });
+const list = () => screen.getByRole("list", { name: "Remitentes" }).parentElement!;
+
+function scrollTo(top: number) {
+  list().scrollTop = top;
+  return fireEvent.scroll(list());
+}
+
+test("muestra los datos de cada remitente y nada marcado", async () => {
+  const backend = createMockBackend({
+    messages: [
+      message(1, "a@banco.test", { name: "Mi Banco", transactional: true, seen: false, size: 2_000_000 }),
+      message(2, "a@banco.test", { name: "Mi Banco" }),
+      message(3, "n@tienda.example"),
+      message(4, ""),
+    ],
+  });
+  await backend.setSenderProtected(["a@banco.test"], true);
+  const preview = await backend.previewUnsubscribe(null, "address", ["n@tienda.example"]);
+  await backend.confirmUnsubscribe(preview.previewId);
+  const { session } = await setup(backend);
+  await found("a@banco.test");
+  const bank = within(row("a@banco.test"));
+  expect(bank.getByText("Mi Banco")).toBeInTheDocument();
+  expect(bank.getByText("2")).toBeInTheDocument();
+  expect(bank.getByText("1 sin leer")).toBeInTheDocument();
+  expect(bank.getByText("2 MB")).toBeInTheDocument();
+  expect(bank.getByText(/15 ene/)).toBeInTheDocument();
+  expect(bank.getByRole("img", { name: /recibos/ })).toBeInTheDocument();
+  expect(bank.getByRole("button", { name: /^Dejar de proteger/ })).toHaveTextContent("🔒");
+  const shop = within(row("n@tienda.example"));
+  expect(shop.getByText("baja")).toBeInTheDocument();
+  expect(shop.getByText(/^baja solicitada \d/)).toBeInTheDocument();
+  expect(screen.getByText("Remitente desconocido")).toBeInTheDocument();
+  for (const check of screen.getAllByRole("checkbox", { name: /^Marcar / })) expect(check).not.toBeChecked();
+  expect(session.selected).toEqual([]);
+  expect(session.focused).toBeNull();
+});
+
+test("la búsqueda espera 200 ms", async () => {
+  const { backend } = await setup();
+  await found("news@tienda.example");
+  const before = queries(backend).length;
+  vi.useFakeTimers();
+  const input = screen.getByRole("searchbox", { name: "Buscar remitente" });
+  await fireEvent.input(input, { target: { value: "ban" } });
+  await vi.advanceTimersByTimeAsync(150);
+  await fireEvent.input(input, { target: { value: "banco" } });
+  await vi.advanceTimersByTimeAsync(199);
+  expect(queries(backend)).toHaveLength(before);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(queries(backend)).toHaveLength(before + 1);
+  expect(queries(backend).at(-1)?.search).toBe("banco");
+  vi.useRealTimers();
+  await waitFor(() => expect(addresses()).toEqual(["alertas@banco.example"]));
+});
+
+test("agrupación, orden, dirección y solo recibidos van en la consulta", async () => {
+  const { backend, session, user } = await setup();
+  await found("news@tienda.example");
+  expect(queries(backend).at(-1)).toMatchObject({
+    groupBy: "address", sort: "count", descending: true, inboxOnly: false, search: null,
+    offset: 0, limit: 100, accountIds: null,
+  });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Orden" }), "name");
+  await user.click(screen.getByRole("button", { name: /^Descendente/ }));
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ sort: "name", descending: false }));
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await user.click(screen.getByRole("checkbox", { name: "Solo recibidos" }));
+  expect(session.groupBy).toBe("domain");
+  expect(session.inboxOnly).toBe(true);
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ groupBy: "domain", inboxOnly: true }));
+  await found("2 direcciones");
+});
+
+test("la fila enfoca, la casilla marca, y se marcan o quitan todos", async () => {
+  const { session, user } = await setup();
+  await found("news@tienda.example");
+  await user.click(open("news@tienda.example"));
+  expect(session.focused?.key).toBe("news@tienda.example");
+  expect(open("news@tienda.example")).toHaveAttribute("aria-current", "true");
+  expect(session.selected).toEqual([]);
+  await user.click(box("avisos@red.example"));
+  expect(keys(session)).toEqual(["avisos@red.example"]);
+  expect(session.focused?.key).toBe("news@tienda.example");
+  await user.click(screen.getByRole("button", { name: "Marcar todos los cargados" }));
+  expect(session.selected).toHaveLength(6);
+  await user.click(screen.getByRole("button", { name: "Quitar marcas" }));
+  expect(session.selected).toEqual([]);
+  expect(box("avisos@red.example")).not.toBeChecked();
+});
+
+test("protege y deja de proteger todas las direcciones del grupo", async () => {
+  const { backend, session, user } = await setup();
+  session.groupBy = "domain";
+  await found("2 direcciones");
+  const button = () => within(row("2 direcciones")).getByRole("button", { name: /proteger/i });
+  await user.click(button());
+  await waitFor(() => expect(button()).toHaveAccessibleName(/^Dejar de proteger/));
+  const call = backend.calls.filter((c) => c.method === "setSenderProtected").at(-1)!;
+  expect([...(call.args[0] as string[])].sort()).toEqual(["news@tienda.example", "ofertas@tienda.example"]);
+  expect(call.args[1]).toBe(true);
+  await user.click(button());
+  await waitFor(() => expect(button()).toHaveAccessibleName(/^Proteger/));
+});
+
+test("pide páginas de 100 al acercarse al final y solo dibuja las visibles", async () => {
+  const { backend } = await setup(createMockBackend({ messages: many(3000) }));
+  await found("r00000@x.test");
+  expect(queries(backend)).toHaveLength(1);
+  expect(addresses().length).toBeLessThan(40);
+  await scrollTo(90 * 48);
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ offset: 100, limit: 100 }));
+  await found("r00100@x.test");
+  expect(addresses().length).toBeLessThan(40);
+  expect(screen.queryByText("r00000@x.test")).not.toBeInTheDocument();
+});
+
+test("mantiene selección y posición al refrescar", async () => {
+  const messages = many(300);
+  const backend = createMockBackend({ messages });
+  const { session, user } = await setup(backend);
+  await found("r00000@x.test");
+  await scrollTo(90 * 48);
+  await found("r00100@x.test");
+  await user.click(box("r00095@x.test"));
+  await user.click(open("r00096@x.test"));
+  await user.click(box("r00097@x.test"));
+  // Llega otro correo de r00095 y desaparece r00097.
+  messages.push(message(1000, "r00095@x.test"));
+  messages.splice(messages.findIndex((m) => m.address === "r00097@x.test"), 1);
+  await backend.removeAccount(99); // emite sendersChanged
+  await waitFor(() => expect(keys(session)).toEqual(["r00095@x.test"]));
+  expect(session.selected[0]?.count).toBe(2);
+  expect(session.focused?.key).toBe("r00096@x.test");
+  expect(queries(backend).slice(-2).map((q) => q.offset).sort()).toEqual([0, 100]);
+  expect(list().scrollTop).toBe(90 * 48);
+});
+
+test("al refrescar conserva lo marcado fuera de la búsqueda y quita lo que ya no existe", async () => {
+  const messages = many(3);
+  const backend = createMockBackend({ messages });
+  const { session, user } = await setup(backend);
+  await found("r00000@x.test");
+  await user.click(box("r00000@x.test"));
+  await user.click(box("r00001@x.test"));
+  await user.type(screen.getByRole("searchbox"), "r00002");
+  await waitFor(() => expect(addresses()).toEqual(["r00002@x.test"]));
+  messages.splice(1, 1);
+  await backend.removeAccount(99);
+  await waitFor(() => expect(keys(session)).toEqual(["r00000@x.test"]));
+});
+
+test("cambiar cuenta, agrupación o solo recibidos limpia la selección", async () => {
+  const { session, user } = await setup();
+  const mark = async () => {
+    await found("avisos@red.example");
+    await user.click(box("avisos@red.example"));
+    await user.click(open("avisos@red.example"));
+    expect(session.selected).toHaveLength(1);
+  };
+  const cleared = () =>
+    waitFor(() => {
+      expect(session.selected).toEqual([]);
+      expect(session.focused).toBeNull();
+    });
+  await mark();
+  session.accountId = 1;
+  await cleared();
+  await mark();
+  await user.click(screen.getByRole("checkbox", { name: "Solo recibidos" }));
+  await cleared();
+  await mark();
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await cleared();
+});
+
+test("una respuesta atrasada no pisa a la última", async () => {
+  const backend = createMockBackend();
+  const real = backend.listSenders;
+  const gates: (() => void)[] = [];
+  backend.listSenders = (query) =>
+    new Promise((resolve) => gates.push(() => resolve(real(query))));
+  const { user } = await setup(backend);
+  await waitFor(() => expect(gates).toHaveLength(1));
+  await user.type(screen.getByRole("searchbox"), "banco");
+  await waitFor(() => expect(gates).toHaveLength(2));
+  gates[1]!();
+  await found("alertas@banco.example");
+  gates[0]!();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(addresses()).toEqual(["alertas@banco.example"]);
+});
+
+test("avisos seguidos no encadenan peticiones ni impiden pintar", async () => {
+  const backend = createMockBackend();
+  const real = backend.listSenders;
+  const gates: (() => void)[] = [];
+  backend.listSenders = (query) =>
+    new Promise((resolve) => gates.push(() => resolve(real(query))));
+  const { session } = await setup(backend);
+  await waitFor(() => expect(gates).toHaveLength(1));
+  session.revision++;
+  await Promise.resolve();
+  session.revision++;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(gates).toHaveLength(1);
+  gates[0]!();
+  await found("news@tienda.example");
+  await waitFor(() => expect(gates).toHaveLength(2));
+});
+
+test("estados: cargando, vacío y sin resultados", async () => {
+  const { user } = await setup(createMockBackend({ messages: [] }));
+  expect(screen.getByRole("status")).toHaveTextContent("Cargando");
+  await screen.findByText("Todavía no hay remitentes.");
+  await user.type(screen.getByRole("searchbox"), "zzz");
+  await screen.findByText("Ningún remitente coincide con la búsqueda.");
+});
+
+test("el error se puede reintentar", async () => {
+  const backend = createMockBackend();
+  backend.failNext("listSenders", "network");
+  const { user } = await setup(backend);
+  expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión");
+  await user.click(screen.getByRole("button", { name: "Reintentar" }));
+  await found("news@tienda.example");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("se usa con el teclado", async () => {
+  const { session, user } = await setup(createMockBackend({ messages: many(200) }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Orden" }), "name");
+  await user.click(screen.getByRole("button", { name: /^Descendente/ }));
+  await waitFor(() => expect(addresses()[0]).toBe("r00000@x.test"));
+  box("r00000@x.test").focus();
+  await user.keyboard(" ");
+  expect(keys(session)).toEqual(["r00000@x.test"]);
+  await user.tab();
+  expect(open("r00000@x.test")).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(session.focused?.key).toBe("r00000@x.test");
+  await user.keyboard("{ArrowDown}");
+  expect(open("r00001@x.test")).toHaveFocus();
+  await user.keyboard("{End}");
+  await waitFor(() => expect(open("r00099@x.test")).toHaveFocus());
+  await user.keyboard("{Home}");
+  await waitFor(() => expect(open("r00000@x.test")).toHaveFocus());
+});
+
+test("al final de la lista, pide lo que aparece al refrescar", async () => {
+  const messages = many(100);
+  const backend = createMockBackend({ messages });
+  await setup(backend);
+  await found("r00000@x.test");
+  await scrollTo(90 * 48);
+  await found("r00099@x.test");
+  messages.push(...many(150).slice(100).map((m) => ({ ...m, id: m.id + 1000 })));
+  await backend.removeAccount(99);
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ offset: 100 }));
+});
