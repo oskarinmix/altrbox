@@ -1,0 +1,730 @@
+use std::{sync::Arc, time::Duration};
+
+use grust_core::{fakes::*, store_contract::*, *};
+use grust_engine::{Deps, Engine, EngineConfig};
+
+const EMAIL: &str = "uno@example.test";
+const SENDER: &str = "ofertas@example.test";
+
+#[derive(Default)]
+struct Fixture {
+    store: Arc<FakeStore>,
+    secrets: Arc<FakeSecrets>,
+    clock: Arc<FakeClock>,
+    mail: FakeMail,
+    web: Arc<FakeWeb>,
+}
+
+impl Fixture {
+    fn with_messages(messages: Vec<RemoteMessage>) -> Self {
+        Self { mail: FakeMail::default().with_mailbox(EMAIL, messages), ..Self::default() }
+    }
+
+    async fn start(&self) -> Engine {
+        Engine::start(
+            Deps {
+                store: self.store.clone(),
+                mail: Arc::new(self.mail.clone()),
+                secrets: self.secrets.clone(),
+                clock: self.clock.clone(),
+                renderer: Arc::new(FakeRenderer),
+                web: self.web.clone(),
+            },
+            EngineConfig { batch_size: 1, move_chunk: 1, ..Default::default() },
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn seeded(&self) -> (Engine, Account) {
+        let engine = self.start().await;
+        let mut events = engine.subscribe();
+        let account = engine.add_account(EMAIL, Secret::new("cl ave")).await.unwrap();
+        while !matches!(
+            events.recv().await.unwrap(),
+            EngineEvent::SyncProgress { finished: true, .. }
+        ) {}
+        (engine, account)
+    }
+
+    async fn preview(&self, engine: &Engine) -> TrashPreview {
+        engine.preview_trash(trash(&[SENDER], TrashScope::All)).await.unwrap()
+    }
+}
+
+async fn completed(
+    engine: &Engine,
+    events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
+) -> Operation {
+    let operation = loop {
+        if let EngineEvent::OperationChanged { operation } = events.recv().await.unwrap()
+            && !matches!(operation.state, OperationState::Waiting | OperationState::Running)
+        {
+            break operation;
+        }
+    };
+    assert!(engine.list_operations().await.unwrap().contains(&operation));
+    operation
+}
+
+#[tokio::test(start_paused = true)]
+async fn confirms_exactly_what_was_shown() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let preview = fixture.preview(&engine).await;
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.insert(2, message(2, SENDER, "Nueva oferta", 2));
+    });
+    engine.sync_now().await.unwrap();
+    while !matches!(events.recv().await.unwrap(), EngineEvent::SyncProgress { finished: true, .. })
+    {
+    }
+    engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    assert_eq!(
+        engine.confirm_trash(&preview.preview_id, false).await.unwrap_err().code,
+        ErrorCode::PreviewExpired
+    );
+    assert_eq!(completed(&engine, &mut events).await.moved, 1);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.trash[0].uid, 1);
+        assert!(mail.messages.contains_key(&2));
+    });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn transactional_needs_acceptance_and_undo_before_deadline_touches_nothing() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Factura", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let preview = fixture.preview(&engine).await;
+    assert_eq!(
+        engine.confirm_trash(&preview.preview_id, false).await.unwrap_err().code,
+        ErrorCode::ConfirmationRequired
+    );
+    let operation = engine.confirm_trash(&preview.preview_id, true).await.unwrap();
+    assert_eq!(engine.undo_operation(operation.id).await.unwrap().state, OperationState::Undone);
+    tokio::time::advance(Duration::from_secs(11)).await;
+    engine.shutdown().await;
+    fixture
+        .mail
+        .edit(EMAIL, |mail| assert!(!mail.calls.iter().any(|call| call == "move_to_trash")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn cut_after_move_and_externally_deleted_messages_are_fine() {
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        message(2, SENDER, "Oferta", 2),
+    ]);
+    let (engine, _) = fixture.seeded().await;
+    let preview = fixture.preview(&engine).await;
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.remove(&1);
+        mail.drop_after_move = true;
+    });
+    let mut events = engine.subscribe();
+    engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    assert_eq!(completed(&engine, &mut events).await.moved, 2);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.iter().filter(|call| *call == "move_to_trash").count(), 1)
+    });
+    engine.shutdown().await;
+}
+
+async fn sync_finished(events: &mut tokio::sync::broadcast::Receiver<EngineEvent>, id: AccountId) {
+    loop {
+        if matches!(events.recv().await.unwrap(), EngineEvent::SyncProgress { account_id, finished: true, .. } if account_id == id)
+        {
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn add_account_checks_before_saving() {
+    let fixture = Fixture::with_messages(vec![]);
+    let engine = fixture.start().await;
+    for (script, code) in [
+        (vec![Some(ErrorCode::AuthFailed)], ErrorCode::AuthFailed),
+        (vec![None, Some(ErrorCode::AllMailHidden)], ErrorCode::AllMailHidden),
+    ] {
+        fixture.mail.edit(EMAIL, |mail| mail.script = script);
+        assert_eq!(
+            engine
+                .add_account(" UNO@Example.Test ", Secret::new("c l a v e"))
+                .await
+                .unwrap_err()
+                .code,
+            code
+        );
+        assert!(engine.list_accounts().await.unwrap().is_empty());
+        assert_eq!(fixture.secrets.get(EMAIL).unwrap_err().code, ErrorCode::NotFound);
+    }
+    let mut events = engine.subscribe();
+    let account = engine.add_account(" UNO@Example.Test ", Secret::new("c l a v e")).await.unwrap();
+    assert_eq!(account.email, EMAIL);
+    assert_eq!(fixture.secrets.get(EMAIL).unwrap(), Secret::new("clave"));
+    sync_finished(&mut events, account.id).await;
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn remove_account_leaves_no_trace() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, account) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let calls = fixture.mail.edit(EMAIL, |mail| mail.calls.len());
+    engine.remove_account(account.id).await.unwrap();
+    assert_eq!(events.recv().await.unwrap(), EngineEvent::SendersChanged);
+    assert!(engine.list_accounts().await.unwrap().is_empty());
+    assert_eq!(engine.list_senders(senders(GroupBy::Address)).await.unwrap().total_messages, 0);
+    assert_eq!(fixture.secrets.get(EMAIL).unwrap_err().code, ErrorCode::NotFound);
+    engine.sync_now().await.unwrap();
+    engine.shutdown().await;
+    assert_eq!(fixture.mail.edit(EMAIL, |mail| mail.calls.len()), calls);
+}
+
+const SECOND: &str = "dos@example.test";
+
+#[tokio::test]
+async fn auth_failure_marks_only_that_account() {
+    let mut fixture = Fixture::with_messages(vec![]);
+    fixture.mail = fixture.mail.with_mailbox(SECOND, vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, first) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let second = engine.add_account(SECOND, Secret::new("clave")).await.unwrap();
+    sync_finished(&mut events, second.id).await;
+    fixture.mail.edit(EMAIL, |mail| mail.password = "nueva".into());
+    engine.sync_now().await.unwrap();
+    let (mut needs_reconnect, mut synced) = (false, false);
+    while !(needs_reconnect && synced) {
+        match events.recv().await.unwrap() {
+            EngineEvent::AccountStatusChanged {
+                account_id,
+                status: AccountStatus::NeedsReconnect,
+            } => {
+                assert_eq!(account_id, first.id);
+                needs_reconnect = true;
+            }
+            EngineEvent::SyncProgress { account_id, finished: true, .. }
+                if account_id == second.id =>
+            {
+                synced = true
+            }
+            _ => {}
+        }
+    }
+    engine.reconnect_account(first.id, Secret::new("nu eva")).await.unwrap();
+    sync_finished(&mut events, first.id).await;
+    assert!(
+        engine
+            .list_accounts()
+            .await
+            .unwrap()
+            .iter()
+            .all(|account| account.status == AccountStatus::Ok)
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn scans_newest_first_and_resumes_with_backoff() {
+    let fixture = Fixture::with_messages(
+        (1..=3).map(|uid| message(uid, SENDER, "Oferta", i64::from(uid))).collect(),
+    );
+    let engine = fixture.start().await;
+    let mut events = engine.subscribe();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.script = vec![None; 6];
+        mail.script.extend([Some(ErrorCode::Network), Some(ErrorCode::RateLimited)]);
+    });
+    let start = tokio::time::Instant::now();
+    let account = engine.add_account(EMAIL, Secret::new("clave")).await.unwrap();
+    let EngineEvent::SyncProgress { analyzed: 1, finished: false, .. } =
+        events.recv().await.unwrap()
+    else {
+        panic!("Se esperaba el primer lote");
+    };
+    let state = fixture.store.sync_state(account.id).unwrap();
+    assert_eq!((state.lowest_uid, state.highest_uid), (Some(3), Some(3)));
+    sync_finished(&mut events, account.id).await;
+    assert!(start.elapsed() >= Duration::from_secs(6));
+    let calls = fixture.mail.edit(EMAIL, |mail| mail.calls.clone());
+    assert_eq!(calls.iter().filter(|call| *call == "fetch_headers").count(), 4);
+    assert_eq!(fixture.preview(&engine).await.total, 3);
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn picks_up_changes() {
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        message(2, SENDER, "Oferta", 2),
+    ]);
+    let (engine, account) = fixture.seeded().await;
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.remove(&1);
+        mail.messages.get_mut(&2).unwrap().seen = true;
+        mail.messages.insert(3, message(3, SENDER, "Oferta", 3));
+    });
+    let mut events = engine.subscribe();
+    engine.sync_now().await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    let group = &engine.list_senders(senders(GroupBy::Address)).await.unwrap().groups[0];
+    assert_eq!((group.count, group.unread, group.last_date), (2, 1, 3));
+    assert_eq!(fixture.store.sync_state(account.id).unwrap().highest_uid, Some(3));
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn uid_validity_change_resets_and_never_moves_reused_uid() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, account) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let preview = fixture.preview(&engine).await;
+    engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.uid_validity = 2;
+        mail.messages.insert(1, message(1, SENDER, "Otra oferta", 2));
+    });
+    assert_eq!(completed(&engine, &mut events).await.state, OperationState::Cancelled);
+    sync_finished(&mut events, account.id).await;
+    assert_eq!(fixture.store.sync_state(account.id).unwrap().uid_validity, Some(2));
+    assert_eq!(fixture.preview(&engine).await.total, 1);
+    fixture.mail.edit(EMAIL, |mail| assert!(mail.trash.is_empty()));
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn executes_after_deadline_and_checks_current_protections() {
+    let protected = "protegido@example.test";
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        message(2, SENDER, "Oferta", 2),
+        message(3, SENDER, "Oferta", 3),
+        message(4, protected, "Oferta", 4),
+    ]);
+    let (engine, _) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let preview = engine.preview_trash(trash(&[SENDER, protected], TrashScope::All)).await.unwrap();
+    let op = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    engine.set_sender_protected(vec![protected.into()], true).await.unwrap();
+    fixture.mail.edit(EMAIL, |mail| {
+        assert!(mail.trash.is_empty());
+        mail.messages.get_mut(&3).unwrap().flagged = true;
+    });
+    let done = completed(&engine, &mut events).await;
+    assert_eq!((done.moved, done.skipped, done.failed), (2, 2, 0));
+    assert_eq!(engine.undo_operation(op.id).await.unwrap_err().code, ErrorCode::InvalidState);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.iter().filter(|call| *call == "move_to_trash").count(), 2);
+        assert_eq!(mail.messages.keys().copied().collect::<Vec<_>>(), [3, 4]);
+    });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn partial_failure_reports_and_resumes_only_failed_items() {
+    let mut fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    fixture.mail = fixture.mail.with_mailbox(SECOND, vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let account = engine.add_account(SECOND, Secret::new("clave")).await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    fixture.mail.edit(SECOND, |mail| mail.supports_move = false);
+    let preview = fixture.preview(&engine).await;
+    let op = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    let partial = completed(&engine, &mut events).await;
+    assert_eq!(
+        (partial.state, partial.moved, partial.failed, partial.error.as_deref()),
+        (OperationState::Partial, 1, 1, Some("unsupported"))
+    );
+    fixture.mail.edit(SECOND, |mail| {
+        assert_eq!(mail.calls.iter().filter(|call| *call == "move_to_trash").count(), 1);
+        mail.supports_move = true;
+    });
+    engine.resume_operation(op.id).await.unwrap();
+    let done = completed(&engine, &mut events).await;
+    assert_eq!(
+        (done.state, done.moved, done.failed, done.error),
+        (OperationState::Done, 2, 0, None)
+    );
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.iter().filter(|call| *call == "move_to_trash").count(), 1)
+    });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn restart_pauses_waiting_operations_and_recovers_running_operations() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let preview = fixture.preview(&engine).await;
+    let op = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    engine.shutdown().await;
+
+    let engine = fixture.start().await;
+    assert_eq!(engine.list_operations().await.unwrap()[0].state, OperationState::Paused);
+    assert_eq!(engine.undo_operation(op.id).await.unwrap().state, OperationState::Undone);
+    let preview = fixture.preview(&engine).await;
+    let op = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    engine.shutdown().await;
+
+    // Simula un cierre entre UID MOVE y el registro local del resultado.
+    fixture
+        .store
+        .transition_operation(op.id, &[OperationState::Waiting], OperationState::Running, None)
+        .unwrap();
+    fixture.mail.edit(EMAIL, |mail| {
+        let moved = mail.messages.remove(&1).unwrap();
+        mail.trash.push(moved);
+    });
+    let engine = fixture.start().await;
+    let mut events = engine.subscribe();
+    let state =
+        engine.list_operations().await.unwrap().into_iter().find(|item| item.id == op.id).unwrap();
+    let done = if state.state == OperationState::Done {
+        state
+    } else {
+        completed(&engine, &mut events).await
+    };
+    assert_eq!((done.state, done.moved), (OperationState::Done, 1));
+    fixture
+        .mail
+        .edit(EMAIL, |mail| assert!(!mail.calls.iter().any(|call| call == "move_to_trash")));
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn open_message_caches_and_marks_seen_even_after_mark_failure() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let id =
+        fixture.store.select_trash_targets(&trash(&[SENDER], TrashScope::All)).unwrap().messages[0]
+            .id;
+    fixture.mail.edit(EMAIL, |mail| mail.script = vec![None, None, None, Some(ErrorCode::Network)]);
+    let opened = engine.open_message(id).await.unwrap();
+    assert_eq!(opened.content.html, "<p>Oferta</p>");
+    assert!(!opened.message.seen);
+    assert!(engine.open_message(id).await.unwrap().message.seen);
+    assert!(engine.open_message(id).await.unwrap().message.seen);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.iter().filter(|call| *call == "fetch_raw").count(), 1)
+    });
+    engine.shutdown().await;
+}
+
+struct FailingSecrets;
+
+impl SecretStore for FailingSecrets {
+    fn set(&self, _: &str, _: &Secret) -> Result<()> {
+        Err(GrustError::new(ErrorCode::SecretsUnavailable, "Fallo simulado"))
+    }
+
+    fn get(&self, _: &str) -> Result<Secret> {
+        Err(GrustError::new(ErrorCode::NotFound, "Sin contraseña"))
+    }
+
+    fn delete(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn secret_failure_does_not_leave_an_account() {
+    let fixture = Fixture::with_messages(vec![]);
+    let engine = Engine::start(
+        Deps {
+            store: fixture.store.clone(),
+            mail: Arc::new(fixture.mail),
+            secrets: Arc::new(FailingSecrets),
+            renderer: Arc::new(FakeRenderer),
+            web: fixture.web,
+            clock: fixture.clock,
+        },
+        EngineConfig::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        engine.add_account(EMAIL, Secret::new("clave")).await.unwrap_err().code,
+        ErrorCode::SecretsUnavailable
+    );
+    assert!(engine.list_accounts().await.unwrap().is_empty());
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn preview_expiration_empty_and_overlapping_confirmations() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let expired = fixture.preview(&engine).await;
+    tokio::time::advance(Duration::from_secs(601)).await;
+    assert_eq!(
+        engine.confirm_trash(&expired.preview_id, false).await.unwrap_err().code,
+        ErrorCode::PreviewExpired
+    );
+    let empty = engine.preview_trash(trash(&[], TrashScope::All)).await.unwrap();
+    assert_eq!(
+        engine.confirm_trash(&empty.preview_id, false).await.unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    let first = fixture.preview(&engine).await;
+    let second = fixture.preview(&engine).await;
+    let op = engine.confirm_trash(&first.preview_id, false).await.unwrap();
+    assert_eq!(
+        engine.confirm_trash(&second.preview_id, false).await.unwrap_err().code,
+        ErrorCode::PreviewExpired
+    );
+    engine.undo_operation(op.id).await.unwrap();
+    engine.shutdown().await;
+}
+
+fn unsubscribe_message(uid: u32, sender: &str, url: &str, one_click: bool) -> RemoteMessage {
+    RemoteMessage {
+        unsubscribe: Some(UnsubscribeHeaders {
+            list_unsubscribe: url.into(),
+            list_unsubscribe_post: one_click.then(|| "List-Unsubscribe=One-Click".into()),
+            dkim_pass: one_click,
+        }),
+        ..message(uid, sender, "Oferta", i64::from(uid))
+    }
+}
+
+#[tokio::test]
+async fn unsubscribe_runs_each_account() {
+    let url = "https://example.test/unsubscribe";
+    let failing_url = "https://example.test/fail";
+    let mut fixture = Fixture::with_messages(vec![
+        unsubscribe_message(1, SENDER, url, true),
+        unsubscribe_message(2, "enlace@example.test", url, false),
+        unsubscribe_message(3, "correo@example.test", "mailto:bajas@example.test", false),
+    ]);
+    fixture.mail =
+        fixture.mail.with_mailbox(SECOND, vec![unsubscribe_message(1, SENDER, failing_url, true)]);
+    fixture.web.failing.lock().unwrap().insert(failing_url.into());
+    let (engine, first) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let second = engine.add_account(SECOND, Secret::new("clave")).await.unwrap();
+    sync_finished(&mut events, second.id).await;
+    let preview = engine
+        .preview_unsubscribe(None, GroupBy::Domain, vec!["example.test".into()])
+        .await
+        .unwrap();
+    let items = engine.confirm_unsubscribe(&preview.preview_id).await.unwrap();
+    assert_eq!(items.len(), 4);
+    assert!(
+        items.iter().any(
+            |item| item.account_id == first.id && item.outcome == UnsubscribeOutcome::Requested
+        )
+    );
+    assert!(items.iter().any(|item| item.account_id == second.id
+        && item.outcome == UnsubscribeOutcome::Failed { code: ErrorCode::Network }));
+    assert!(items.iter().any(|item| matches!(item.outcome, UnsubscribeOutcome::NeedsMail { .. })));
+    assert!(
+        items.iter().any(|item| matches!(item.outcome, UnsubscribeOutcome::OpenBrowser { .. }))
+    );
+    assert_eq!(*fixture.web.calls.lock().unwrap(), [url, failing_url]);
+    let group = engine
+        .list_senders(senders(GroupBy::Address))
+        .await
+        .unwrap()
+        .groups
+        .into_iter()
+        .find(|group| group.key == SENDER)
+        .unwrap();
+    assert_eq!(group.unsubscribe_requested_at, Some(0));
+    engine.shutdown().await;
+}
+
+struct ImageRenderer;
+
+impl ContentRenderer for ImageRenderer {
+    fn render(&self, _: &[u8]) -> Result<RenderedMessage> {
+        Ok(RenderedMessage {
+            html: "<p>Contenido</p>".into(),
+            remote_images: (0..9)
+                .map(|index| format!("https://example.test/{index}.png"))
+                .collect(),
+            attachments: vec![],
+        })
+    }
+
+    fn with_images(&self, html: &str, images: &[FetchedImage]) -> String {
+        FakeRenderer.with_images(html, images)
+    }
+}
+
+#[derive(Default)]
+struct ImageWeb {
+    active: std::sync::atomic::AtomicUsize,
+    maximum: std::sync::atomic::AtomicUsize,
+    fake: FakeWeb,
+}
+
+impl WebActions for ImageWeb {
+    fn unsubscribe_method(&self, headers: &UnsubscribeHeaders) -> UnsubscribeMethod {
+        self.fake.unsubscribe_method(headers)
+    }
+
+    fn one_click_unsubscribe<'a, 'b, 'future>(
+        &'a self,
+        url: &'b str,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + 'future>>
+    where
+        'a: 'future,
+        'b: 'future,
+        Self: 'future,
+    {
+        self.fake.one_click_unsubscribe(url)
+    }
+
+    fn fetch_image<'a, 'b, 'future>(
+        &'a self,
+        url: &'b str,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<FetchedImage>> + Send + 'future>>
+    where
+        'a: 'future,
+        'b: 'future,
+        Self: 'future,
+    {
+        use std::sync::atomic::Ordering::SeqCst;
+        Box::pin(async move {
+            let active = self.active.fetch_add(1, SeqCst) + 1;
+            self.maximum.fetch_max(active, SeqCst);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            self.active.fetch_sub(1, SeqCst);
+            if url.ends_with("/1.png") {
+                Err(GrustError::new(ErrorCode::Network, "Fallo simulado"))
+            } else {
+                self.fake.fetch_image(url).await
+            }
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn load_remote_images_skips_failures() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let web = Arc::new(ImageWeb::default());
+    let engine = Engine::start(
+        Deps {
+            store: fixture.store.clone(),
+            mail: Arc::new(fixture.mail),
+            secrets: fixture.secrets,
+            renderer: Arc::new(ImageRenderer),
+            web: web.clone(),
+            clock: fixture.clock,
+        },
+        EngineConfig::default(),
+    )
+    .await
+    .unwrap();
+    let mut events = engine.subscribe();
+    let account = engine.add_account(EMAIL, Secret::new("clave")).await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    let id =
+        fixture.store.select_trash_targets(&trash(&[SENDER], TrashScope::All)).unwrap().messages[0]
+            .id;
+    let html = engine.load_remote_images(id).await.unwrap();
+    assert_eq!(html, "<p>Contenido</p><!-- 8 imágenes -->");
+    assert_eq!(web.maximum.load(std::sync::atomic::Ordering::SeqCst), 6);
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn resume_failed_operation_cannot_move_uid_reused_after_sync_reset() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, account) = fixture.seeded().await;
+    fixture.mail.edit(EMAIL, |mail| mail.supports_move = false);
+    let mut events = engine.subscribe();
+    let preview = fixture.preview(&engine).await;
+    let operation = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    assert_eq!(completed(&engine, &mut events).await.state, OperationState::Failed);
+
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.supports_move = true;
+        mail.uid_validity = 2;
+        mail.messages.insert(1, message(1, SENDER, "Otra oferta", 10));
+    });
+    engine.sync_now().await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    engine.resume_operation(operation.id).await.unwrap();
+    let done = completed(&engine, &mut events).await;
+    assert_eq!((done.moved, done.skipped), (0, 1));
+    fixture.mail.edit(EMAIL, |mail| assert!(mail.trash.is_empty()));
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn resume_paused_operation_executes_confirmed_messages() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    let preview = fixture.preview(&engine).await;
+    let operation = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    engine.shutdown().await;
+
+    let engine = fixture.start().await;
+    let mut events = engine.subscribe();
+    assert_eq!(engine.resume_operation(operation.id).await.unwrap().state, OperationState::Running);
+    assert_eq!(completed(&engine, &mut events).await.moved, 1);
+    engine.shutdown().await;
+}
+
+#[derive(Default)]
+struct ConnectionProbe {
+    mail: FakeMail,
+    active: std::sync::atomic::AtomicUsize,
+    maximum: std::sync::atomic::AtomicUsize,
+}
+
+impl MailConnector for ConnectionProbe {
+    fn connect<'a, 'b, 'future>(
+        &'a self,
+        credentials: &'b Credentials,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Box<dyn MailSession>>> + Send + 'future>>
+    where
+        'a: 'future,
+        'b: 'future,
+        Self: 'future,
+    {
+        use std::sync::atomic::Ordering::SeqCst;
+        Box::pin(async move {
+            let count = self.active.fetch_add(1, SeqCst) + 1;
+            self.maximum.fetch_max(count, SeqCst);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let session = self.mail.connect(credentials).await;
+            self.active.fetch_sub(1, SeqCst);
+            session
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn synchronization_and_actions_share_a_connection_gate() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let mail = Arc::new(ConnectionProbe { mail: fixture.mail.clone(), ..Default::default() });
+    let engine = Engine::start(
+        Deps {
+            store: fixture.store.clone(),
+            mail: mail.clone(),
+            secrets: fixture.secrets.clone(),
+            renderer: Arc::new(FakeRenderer),
+            web: fixture.web.clone(),
+            clock: fixture.clock.clone(),
+        },
+        EngineConfig { undo: Duration::ZERO, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut events = engine.subscribe();
+    let account = engine.add_account(EMAIL, Secret::new("clave")).await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    let preview = fixture.preview(&engine).await;
+    engine.sync_now().await.unwrap();
+    engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    assert_eq!(completed(&engine, &mut events).await.moved, 1);
+    assert_eq!(mail.maximum.load(std::sync::atomic::Ordering::SeqCst), 1);
+    engine.shutdown().await;
+}
