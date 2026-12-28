@@ -9,10 +9,12 @@
     accountIds: number[] | null;
     groupBy: GroupBy;
     keys: string[];
+    /** Lo que se ofrece mandar a la papelera es solo lo de hoy. */
+    today?: boolean;
     /** `alsoTrash`: el usuario quiere además mandar lo antiguo a la papelera. */
     onclose: (alsoTrash: boolean) => void;
   }
-  let { accountIds, groupBy, keys, onclose }: Props = $props();
+  let { accountIds, groupBy, keys, today = false, onclose }: Props = $props();
   const session = useSession();
 
   type Item = UnsubscribePreview["items"][number];
@@ -157,7 +159,7 @@
       {results || nobody ? "Cerrar" : "Cancelar"}
     </button>
     {#if results}
-      <button class="primary" onclick={() => onclose(true)}>Mandar también lo antiguo a la papelera</button>
+      <button class="primary" onclick={() => onclose(true)}>{today ? "Mandar también lo de hoy a la papelera" : "Mandar también lo antiguo a la papelera"}</button>
     {:else if count("oneClick") + count("browser") > 0}
       <button class="primary" disabled={sending} onclick={confirm}>
         {count("oneClick") > 0 ? "Pedir la baja" : "Continuar"}

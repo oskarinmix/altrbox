@@ -150,6 +150,8 @@ pub struct SenderQuery {
     pub account_ids: Option<Vec<AccountId>>,
     pub group_by: GroupBy,
     pub inbox_only: bool,
+    /// Solo los recibidos desde esta fecha.
+    pub since: Option<i64>,
     /// Busca en nombre y dirección, sin distinguir mayúsculas.
     pub search: Option<String>,
     pub sort: SenderSort,
@@ -178,6 +180,8 @@ pub struct SenderGroup {
     pub protected: bool,
     pub unsubscribe_requested_at: Option<i64>,
     pub per_account: Vec<AccountCount>,
+    /// Al agrupar por dominio, sus direcciones si hay más de una, en el orden pedido.
+    pub subgroups: Vec<SenderGroup>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -201,8 +205,11 @@ pub struct SenderPage {
 pub struct MessageQuery {
     pub account_ids: Option<Vec<AccountId>>,
     pub group_by: GroupBy,
-    pub key: String,
+    /// `None`: los de todos los remitentes.
+    pub key: Option<String>,
     pub inbox_only: bool,
+    /// Solo los recibidos desde esta fecha.
+    pub since: Option<i64>,
     pub offset: u32,
     pub limit: u32,
 }
@@ -301,6 +308,8 @@ pub enum TrashScope {
 pub struct TrashSelection {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
+    /// Solo los recibidos desde esta fecha.
+    pub since: Option<i64>,
     pub target: TrashTarget,
 }
 

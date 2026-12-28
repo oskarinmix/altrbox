@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, test, vi } from "vitest";
 import type { MessageQuery, TrashSelection } from "../lib/api";
-import { createMockBackend } from "../lib/mockBackend";
+import { createMockBackend, sampleMessages } from "../lib/mockBackend";
 import { Session } from "../lib/session.svelte";
 import TestHarness from "./TestHarness.svelte";
 import { groups, hold, stubDialog } from "./testing";
@@ -89,7 +89,7 @@ test("al cambiar la revisión recarga y conserva las casillas de los que siguen"
   await user.click(boxes()[110]!);
   // Otra vía borra el segundo correo marcado.
   const preview = await backend.previewTrash({
-    accountIds: null, inboxOnly: false, target: { type: "messages", ids: [list.messages[1]!.id] },
+    accountIds: null, inboxOnly: false, since: null, target: { type: "messages", ids: [list.messages[1]!.id] },
   });
   await backend.confirmTrash(preview.previewId, true);
   await waitFor(() => expect(rows()).toHaveLength(119));
@@ -179,4 +179,51 @@ test("con un correo abierto la papelera solo manda ese y conserva lo marcado", a
   expect(session.selected.map((g) => g.key)).toEqual([PEOPLE]);
   const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
   expect(selection.target).toMatchObject({ type: "messages" });
+});
+
+test("«Hoy» muestra los correos de todos y limita la papelera a hoy", async () => {
+  const midnight = new Date().setHours(0, 0, 0, 0) / 1000;
+  const [sample] = sampleMessages();
+  const mail = (id: number, address: string, date: number) =>
+    ({ ...sample!, id, address, name: null, date, inInbox: true, flagged: false, transactional: false });
+  const backend = createMockBackend({
+    messages: [
+      mail(1, SHOP, midnight + 1), mail(2, NEWS, midnight), mail(3, SHOP, midnight - 1), mail(4, PEOPLE, midnight - 9),
+    ],
+  });
+  const { session, user } = await setup(null, backend);
+  session.showToday(true);
+  const list = await screen.findByRole("list", { name: "Correos de hoy" });
+  await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
+  expect(screen.getByRole("heading")).toHaveTextContent("Hoy");
+  expect(within(list).getByText(SHOP)).toBeInTheDocument();
+  expect(lists(backend).at(-1)).toMatchObject({ key: null, since: midnight, inboxOnly: true });
+  // Sin nada elegido, la papelera no actúa.
+  expect(screen.getByRole("button", { name: "A la papelera" })).toBeDisabled();
+
+  session.focused = (await groups(backend, session.scope)).find((g) => g.key === SHOP)!;
+  await user.click(await screen.findByRole("button", { name: "A la papelera" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(/Solo los correos de hoy/)).toBeInTheDocument();
+  expect(within(dialog).queryByRole("radio", { name: /Anteriores/ })).not.toBeInTheDocument();
+  await within(dialog).findByText(/Total: 1 correo/);
+  await user.click(within(dialog).getByRole("button", { name: /^Mandar 1/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await user.click(screen.getByRole("button", { name: "Ver todo lo de hoy" }));
+  await waitFor(() => expect(within(screen.getByRole("list", { name: "Correos de hoy" })).getAllByRole("listitem")).toHaveLength(1));
+});
+
+test("una dirección dentro de un dominio se pide y se borra por dirección", async () => {
+  const { backend, session, user } = await setup(null);
+  session.groupBy = "domain";
+  const domain = (await groups(backend, { groupBy: "domain" })).find((g) => g.key === "tienda.example")!;
+  const child = domain.subgroups.find((g) => g.key === NEWS)!;
+  session.focused = { ...child, parent: domain.key };
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  expect(screen.getByRole("heading")).toHaveTextContent(NEWS);
+  expect(lists(backend).at(-1)).toMatchObject({ groupBy: "address", key: NEWS });
+  await user.click(screen.getByRole("button", { name: "A la papelera" }));
+  await screen.findByText(/Total: 29 correos/);
+  const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(selection.target).toMatchObject({ groupBy: "address", keys: [NEWS] });
 });

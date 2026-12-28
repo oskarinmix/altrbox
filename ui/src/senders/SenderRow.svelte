@@ -1,39 +1,54 @@
 <script lang="ts">
-  import type { GroupBy, SenderGroup } from "../lib/api";
+  import type { GroupBy } from "../lib/api";
   import { formatCount, formatDate, formatSize } from "../lib/format";
+  import type { SenderEntry } from "../lib/session.svelte";
 
   interface Props {
-    group: SenderGroup;
+    group: SenderEntry;
     groupBy: GroupBy;
     index: number;
     total: number;
     /** Distancia desde el inicio de la lista, en píxeles. */
     top: number;
-    checked: boolean;
+    /** `some`: solo algunas de sus direcciones. */
+    mark: "all" | "some" | "none";
+    expanded: boolean;
     focused: boolean;
     onmark: () => void;
+    onexpand: () => void;
     onopen: () => void;
     onprotect: () => void;
     onnavigate: (event: KeyboardEvent) => void;
   }
-  let { group, groupBy, index, total, top, checked, focused, onmark, onopen, onprotect, onnavigate }: Props =
-    $props();
+  let {
+    group, groupBy, index, total, top, mark, expanded, focused, onmark, onexpand, onopen, onprotect, onnavigate,
+  }: Props = $props();
 
   // Por dominio la clave es el dominio; los correos personales conservan la dirección.
   const isDomain = $derived(groupBy === "domain" && group.key !== "" && !group.key.includes("@"));
+  /** Dirección dentro de su dominio: lo que la distingue es la dirección, no el nombre. */
+  const child = $derived(group.parent !== undefined);
   const title = $derived(
-    group.key === "" ? "Remitente desconocido" : isDomain ? group.key : (group.name ?? group.key),
+    group.key === "" ? "Remitente desconocido" : isDomain || child ? group.key : (group.name ?? group.key),
   );
   const address = $derived(
-    !isDomain ? group.key
+    child ? (group.name ?? "")
+    : !isDomain ? group.key
     : group.addresses.length === 1 ? group.addresses[0]!
     : `${formatCount(group.addresses.length)} direcciones`,
   );
   const label = $derived(address ? `${title} ${address}` : title);
 </script>
 
-<li class={{ checked, focused }} style:top="{top}px" aria-posinset={index + 1} aria-setsize={total}>
-  <input type="checkbox" {checked} onchange={onmark} aria-label="Marcar {label}" />
+<li class={{ checked: mark === "all", focused, child }} style:top="{top}px" aria-posinset={index + 1} aria-setsize={total}>
+  {#if group.subgroups.length > 0}
+    <button type="button" class="expand" onclick={onexpand} aria-expanded={expanded}
+      aria-label="Direcciones de {title}" title={expanded ? "Ocultar direcciones" : "Mostrar direcciones"}
+    >{expanded ? "▾" : "▸"}</button>
+  {:else if groupBy === "domain"}
+    <span class="expand"></span>
+  {/if}
+  <input type="checkbox" checked={mark === "all"} indeterminate={mark === "some"} onchange={onmark} aria-label="Marcar {label}" />
   <button
     type="button" class="open" data-index={index} onclick={onopen} onkeydown={onnavigate}
     aria-current={focused ? "true" : undefined} aria-label="Ver correos de {label}"
@@ -80,6 +95,8 @@
   li.checked, li.focused { background: var(--selected); }
   li.focused { box-shadow: inset 3px 0 0 var(--accent); }
   input { flex: none; margin: 0 4px; }
+  .expand { flex: none; width: 24px; padding: 0; margin-right: -4px; font-size: 18px; border-color: transparent; background: none; }
+  li.child { padding-left: 32px; }
   .open {
     flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none;
     display: grid; grid-template-columns: minmax(0, 1fr) 72px 80px; gap: 8px; align-items: center;

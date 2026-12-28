@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import type { GroupBy, MessageRow } from "../lib/api";
-  import { errorText, formatCount, formatDate } from "../lib/format";
-  import { useSession } from "../lib/session.svelte";
+  import type { GroupBy, MessageRow, TrashSelection } from "../lib/api";
+  import { errorText, formatCount, formatDate, formatTime } from "../lib/format";
+  import { useSession, type SenderEntry } from "../lib/session.svelte";
   import UnsubscribeDialog from "../unsubscribe/UnsubscribeDialog.svelte";
   import Reader from "./Reader.svelte";
   import TrashDialog from "./TrashDialog.svelte";
@@ -21,15 +21,21 @@
   let latest = 0;
   let shown: string | null = null;
 
-  type Scope = { accountIds: number[] | null; inboxOnly: boolean };
+  type Scope = Omit<TrashSelection, "target">;
   type Senders = { groupBy: GroupBy; keys: string[] };
   let trash = $state.raw<(Scope & { target: ({ type: "senders" } & Senders) | { type: "messages"; ids: number[] } }) | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
-  const key = $derived(session.focused?.key);
+  /** Sin remitente elegido, «Hoy» muestra los de todos (`null`). */
+  const source = $derived.by(() => {
+    if (!session.focused) return session.today ? { key: null, groupBy: session.groupBy } : undefined;
+    const { groupBy, keys } = session.sendersOf([session.focused]);
+    return { key: keys[0]!, groupBy };
+  });
+  const everyone = $derived(source?.key === null);
   /** Cambia solo cuando la lista pasa a ser otra, no al refrescarse. */
   const view = $derived(
-    key === undefined ? null : JSON.stringify([key, session.groupBy, session.inboxOnly, session.accountId]),
+    source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.scope]),
   );
   const chosen = $derived(
     session.selected.length > 0 ? session.selected : session.focused ? [session.focused] : [],
@@ -37,16 +43,17 @@
   const chosenCount = $derived(chosen.reduce((sum, group) => sum + group.count, 0));
   const unsubscribable = $derived(chosen.filter((group) => group.canUnsubscribe));
 
+  /** Un dominio con varias direcciones, o una de ellas, no se distingue por el nombre. */
+  const nameOf = (entry: SenderEntry) =>
+    (entry.parent === undefined && entry.subgroups.length === 0 && entry.name) || entry.key || "Remitente desconocido";
   const title = $derived.by(() => {
     if (session.selected.length > 0)
       return `${formatCount(chosen.length)} ${chosen.length === 1 ? "remitente" : "remitentes"} · ${formatCount(chosenCount)} correos`;
-    const group = session.focused;
-    return group ? group.name || group.key || "Remitente desconocido" : "";
+    return session.focused ? nameOf(session.focused) : "Hoy";
   });
 
   const query = (offset: number) => ({
-    accountIds: session.accountIds, groupBy: session.groupBy, inboxOnly: session.inboxOnly,
-    key: key!, offset, limit: PAGE,
+    ...session.scope, ...source!, offset, limit: PAGE,
   });
   const merge = (current: MessageRow[], next: MessageRow[]) => {
     const ids = new Set(current.map((row) => row.id));
@@ -127,20 +134,15 @@
     if (!failure && box.scrollHeight - box.scrollTop - box.clientHeight < 200 && box.scrollTop > 0) void more();
   }
 
-  const scopeNow = (): Scope => ({ accountIds: session.accountIds, inboxOnly: session.inboxOnly });
-  const sendersNow = (groups: typeof chosen): Senders => ({
-    groupBy: session.groupBy, keys: groups.map((group) => group.key),
-  });
-
   function openTrash() {
     trash = {
-      ...scopeNow(),
+      ...session.scope,
       // Con un correo abierto la acción es solo sobre él.
       target: reading
         ? { type: "messages", ids: [reading.id] }
         : checked.size > 0
           ? { type: "messages", ids: [...checked] }
-          : { type: "senders", ...sendersNow(chosen) },
+          : { type: "senders", ...session.sendersOf(chosen) },
     };
   }
 
@@ -156,9 +158,9 @@
   }
 
   function unsubscribeClosed(alsoTrash: boolean) {
-    const { accountIds, inboxOnly, groupBy, keys } = unsubscribe!;
+    const { groupBy, keys, ...scope } = unsubscribe!;
     unsubscribe = null;
-    if (alsoTrash) trash = { accountIds, inboxOnly, target: { type: "senders", groupBy, keys } };
+    if (alsoTrash) trash = { ...scope, target: { type: "senders", groupBy, keys } };
   }
 
   async function closeReader() {
@@ -169,7 +171,7 @@
   }
 </script>
 
-{#if chosen.length === 0}
+{#if chosen.length === 0 && !session.today}
   <div class="empty muted">
     <p>Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.</p>
   </div>
@@ -178,18 +180,23 @@
     <header>
       <div>
         <h2>{title}</h2>
-        {#if session.selected.length === 0}
+        {#if chosen.length === 0}
+          <p class="muted num">{formatCount(total)} {total === 1 ? "correo" : "correos"} en Recibidos</p>
+        {:else if session.selected.length === 0}
           <p class="muted num">{formatCount(chosenCount)} correos</p>
         {:else if session.focused}
-          <p class="muted">En la lista: {session.focused.name || session.focused.key || "Remitente desconocido"}</p>
+          <p class="muted">En la lista: {nameOf(session.focused)}</p>
         {/if}
       </div>
       <div class="actions">
-        <button class="danger" onclick={openTrash}>
+        {#if session.today && session.focused}
+          <button onclick={() => (session.focused = null)}>Ver todo lo de hoy</button>
+        {/if}
+        <button class="danger" onclick={openTrash} disabled={!reading && checked.size === 0 && chosen.length === 0}>
           {reading ? "Mandar este a la papelera" : checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : "A la papelera"}
         </button>
         {#if unsubscribable.length > 0}
-          <button onclick={() => (unsubscribe = { ...scopeNow(), ...sendersNow(unsubscribable) })}>Darse de baja</button>
+          <button onclick={() => (unsubscribe = { ...session.scope, ...session.sendersOf(unsubscribable) })}>Darse de baja</button>
         {/if}
       </div>
     </header>
@@ -197,10 +204,10 @@
     <div class="body">
       <!-- La lista sigue montada bajo el lector para no perder la posición. -->
       <div class="scroller" bind:this={scroller} {onscroll} inert={reading !== null}>
-        {#if key === undefined}
+        {#if !source}
           <p class="state muted">Pulsa un remitente para ver sus correos.</p>
         {:else}
-          <ul aria-label="Correos del remitente">
+          <ul aria-label={everyone ? "Correos de hoy" : "Correos del remitente"}>
             {#each rows as row (row.id)}
               <li class={{ selected: checked.has(row.id) }}>
                 <input
@@ -210,10 +217,11 @@
                   onchange={(event) => (event.currentTarget.checked ? checked.add(row.id) : checked.delete(row.id))}
                 />
                 <button data-id={row.id} onclick={() => (reading = row)}>
+                  {#if everyone}<span class="from">{row.name || row.address || "Remitente desconocido"}</span>{/if}
                   <span class={["subject", { unread: !row.seen }]}>{row.subject || "(sin asunto)"}</span>
                   {#if row.transactional}<span class="warning" role="img" aria-label="Parece un recibo, pedido o código" title="Parece un recibo, pedido o código">⚠</span>{/if}
                   {#if row.flagged}<span class="warning" role="img" aria-label="Destacado" title="Destacado">★</span>{/if}
-                  <span class="date muted num">{formatDate(row.date)}</span>
+                  <span class="date muted num">{session.today ? formatTime(row.date) : formatDate(row.date)}</span>
                 </button>
               </li>
             {/each}
@@ -226,7 +234,9 @@
           {:else if loading}
             <p class="state muted">Cargando…</p>
           {:else if rows.length === 0}
-            <p class="state muted">No quedan correos de este remitente.</p>
+            <p class="state muted">
+              {everyone ? "No queda nada de hoy en Recibidos." : "No quedan correos de este remitente."}
+            </p>
           {:else if rows.length < total}
             <p class="state"><button onclick={more}>Cargar más</button></p>
           {/if}
@@ -257,6 +267,7 @@
     accountIds={unsubscribe.accountIds}
     groupBy={unsubscribe.groupBy}
     keys={unsubscribe.keys}
+    today={unsubscribe.since !== null}
     onclose={unsubscribeClosed}
   />
 {/if}
@@ -275,6 +286,7 @@
   li { display: flex; align-items: center; gap: 4px; padding-left: 12px; min-height: var(--row); border-bottom: 1px solid var(--border); }
   li.selected { background: var(--selected); }
   li button { display: flex; flex: 1; min-width: 0; gap: 8px; align-items: center; min-height: var(--row); background: none; border: 0; text-align: left; }
+  .from { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .subject { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .unread { font-weight: 600; }
   .date { white-space: nowrap; }

@@ -296,3 +296,115 @@ test("al final de la lista, pide lo que aparece al refrescar", async () => {
   await backend.removeAccount(99);
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ offset: 100 }));
 });
+
+const shop = () => [
+  message(1, "alertas@tienda.test", { name: "Tienda" }),
+  message(2, "alertas@tienda.test", { name: "Tienda" }),
+  message(3, "info@tienda.test", { name: "Tienda" }),
+  message(4, "pedidos@tienda.test", { name: "Tienda" }),
+  message(5, "hola@banco.test"),
+  message(6, "luis@gmail.com"),
+];
+const expander = () => screen.getByRole("button", { name: "Direcciones de tienda.test" });
+const mark = (name: RegExp) => screen.getByRole("checkbox", { name });
+
+test("un dominio despliega sus direcciones", async () => {
+  const { session, user } = await setup(createMockBackend({ messages: shop() }));
+  await found("info@tienda.test");
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await found("3 direcciones");
+  // Con una sola dirección no hay nada que desplegar.
+  expect(screen.getAllByRole("button", { name: /^Direcciones de/ })).toHaveLength(1);
+  expect(screen.queryByText("info@tienda.test")).not.toBeInTheDocument();
+  await user.click(expander());
+  expect(expander()).toHaveAttribute("aria-expanded", "true");
+  const names = [...document.querySelectorAll("li .name")].map((e) => e.textContent);
+  expect(names).toEqual([
+    "tienda.test", "alertas@tienda.test", "info@tienda.test", "pedidos@tienda.test", "banco.test", "luis@gmail.com",
+  ]);
+  await user.click(screen.getByRole("button", { name: /^Ver correos de info@tienda.test/ }));
+  expect(session.focused).toMatchObject({ key: "info@tienda.test", parent: "tienda.test", count: 1 });
+  expect(session.sendersOf([session.focused!])).toEqual({ groupBy: "address", keys: ["info@tienda.test"] });
+  await user.keyboard("{ArrowLeft}");
+  const domain = screen.getByRole("button", { name: /^Ver correos de tienda.test/ });
+  await waitFor(() => expect(domain).toHaveFocus());
+  await user.keyboard("{ArrowLeft}");
+  expect(screen.queryByText("info@tienda.test")).not.toBeInTheDocument();
+  await user.keyboard("{ArrowRight}");
+  expect(await screen.findByText("info@tienda.test")).toBeInTheDocument();
+});
+
+test("dominio y direcciones se marcan sin contarse dos veces", async () => {
+  const { session, user } = await setup(createMockBackend({ messages: shop() }));
+  await found("info@tienda.test");
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await found("3 direcciones");
+  await user.click(expander());
+  const domain = () => mark(/^Marcar tienda.test/) as HTMLInputElement;
+  await user.click(mark(/^Marcar info@/));
+  expect(keys(session)).toEqual(["info@tienda.test"]);
+  expect(domain().indeterminate).toBe(true);
+  // Marcar el dominio sustituye a sus direcciones.
+  await user.click(domain());
+  expect(keys(session)).toEqual(["tienda.test"]);
+  expect(domain()).toBeChecked();
+  expect(domain().indeterminate).toBe(false);
+  expect(mark(/^Marcar alertas@/)).toBeChecked();
+  // Quitar una dirección deja las demás.
+  await user.click(mark(/^Marcar pedidos@/));
+  expect(keys(session)).toEqual(["alertas@tienda.test", "info@tienda.test"]);
+  await user.click(mark(/^Marcar pedidos@/));
+  expect(keys(session)).toEqual(["tienda.test"]);
+  // Al mezclar niveles, todo va por dirección.
+  await user.click(mark(/^Marcar info@/));
+  await user.click(mark(/^Marcar banco.test/));
+  expect(session.sendersOf(session.selected)).toEqual({
+    groupBy: "address", keys: ["alertas@tienda.test", "pedidos@tienda.test", "hola@banco.test"],
+  });
+  await user.click(screen.getByRole("button", { name: "Marcar todos los cargados" }));
+  expect(keys(session).sort()).toEqual(["banco.test", "luis@gmail.com", "tienda.test"]);
+  expect(session.sendersOf(session.selected).groupBy).toBe("domain");
+});
+
+test("al refrescar conserva la dirección marcada aunque el dominio se quede solo con ella", async () => {
+  const messages = shop();
+  const { session, user } = await setup(createMockBackend({ messages }));
+  await found("info@tienda.test");
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await found("3 direcciones");
+  await user.click(expander());
+  await user.click(mark(/^Marcar info@/));
+  messages.splice(3, 1);
+  session.revision++;
+  await found("2 direcciones");
+  expect(session.selected).toMatchObject([{ key: "info@tienda.test", parent: "tienda.test" }]);
+  messages.splice(0, 2);
+  session.revision++;
+  await waitFor(() => expect(keys(session)).toEqual(["tienda.test"]));
+  expect(session.sendersOf(session.selected)).toEqual({ groupBy: "domain", keys: ["tienda.test"] });
+});
+
+test("«Hoy» pide solo lo recibido desde medianoche y limpia la selección", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const midnight = new Date().setHours(0, 0, 0, 0) / 1000;
+  const { backend, session, user } = await setup(createMockBackend({
+    messages: [
+      message(1, "a@tienda.test", { date: now }),
+      message(2, "b@tienda.test", { date: midnight }),
+      message(3, "b@tienda.test", { date: midnight - 1 }),
+      message(4, "c@tienda.test", { date: now, inInbox: false }),
+    ],
+  }));
+  await found("c@tienda.test");
+  await user.click(box("a@tienda.test"));
+  session.showToday(true);
+  expect(session.selected).toEqual([]);
+  await waitFor(() => expect(addresses()).toEqual(["a@tienda.test", "b@tienda.test"]));
+  expect(queries(backend).at(-1)).toMatchObject({ inboxOnly: true, since: midnight });
+  expect(screen.queryByRole("checkbox", { name: "Solo recibidos" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await found("2 direcciones");
+  session.showToday(false);
+  await found("3 direcciones");
+  expect(queries(backend).at(-1)).toMatchObject({ inboxOnly: false, since: null });
+});

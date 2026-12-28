@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import type { SenderGroup, SenderQuery, SenderSort } from "../lib/api";
   import { errorText, formatCount } from "../lib/format";
-  import { useSession } from "../lib/session.svelte";
+  import { useSession, type SenderEntry } from "../lib/session.svelte";
   import SenderRow from "./SenderRow.svelte";
 
   const PAGE = 100;
@@ -38,18 +39,22 @@
   /** Hubo cambios en el buzón que aún no se han vuelto a pedir. */
   let stale = false;
 
+  /** Dominios con sus direcciones a la vista. */
+  const expanded = new SvelteSet<string>();
+  /** Filas de la lista: cada grupo y, si está desplegado, sus direcciones. */
+  const entries = $derived(groups.flatMap((g): SenderEntry[] => (expanded.has(g.key) ? [g, ...nested(g)] : [g])));
+
   const marked = $derived(new Set(session.selected.map((g) => g.key)));
   const count = $derived(Math.ceil(height / ROW) + 2 * OVERSCAN);
   const first = $derived(
-    Math.max(0, Math.min(Math.floor(scrollTop / ROW) - OVERSCAN, groups.length - count)),
+    Math.max(0, Math.min(Math.floor(scrollTop / ROW) - OVERSCAN, entries.length - count)),
   );
-  const visible = $derived(groups.slice(first, first + count));
-  const nearEnd = $derived(first + count >= groups.length - NEAR);
+  const visible = $derived(entries.slice(first, first + count));
+  const nearEnd = $derived(first + count >= entries.length - NEAR);
 
   const request = (offset: number, limit = PAGE, text = search): SenderQuery => ({
-    accountIds: session.accountIds,
+    ...session.scope,
     groupBy: session.groupBy,
-    inboxOnly: session.inboxOnly,
     search: text || null,
     sort,
     descending,
@@ -58,7 +63,11 @@
   });
 
   /** Quita repetidos: el buzón puede moverse entre dos páginas. */
-  const unique = (list: SenderGroup[]) => [...new Map(list.map((g) => [g.key, g])).values()];
+  const unique = <T extends SenderGroup>(list: T[]) => [...new Map(list.map((g) => [g.key, g])).values()];
+
+  function nested(group: SenderGroup): SenderEntry[] {
+    return group.subgroups.map((child) => ({ ...child, parent: group.key }));
+  }
 
   async function load(kind: "query" | "more" | "refresh") {
     // Una petición reemplazada deja pendiente su refresco.
@@ -106,7 +115,15 @@
   async function reconcile(rows: SenderGroup[], current: number) {
     const chosen = [...session.selected, ...(session.focused ? [session.focused] : [])];
     const wanted = new Set(chosen.map((g) => g.key));
-    const fresh = new Map(rows.map((g) => [g.key, g]));
+    const fresh = new Map<string, SenderEntry>();
+    const add = (group: SenderGroup) => {
+      if (fresh.has(group.key)) return;
+      fresh.set(group.key, group);
+      for (const child of nested(group)) fresh.set(child.key, child);
+      // Si al dominio le queda una sola dirección, ya no se despliega: la sustituye el dominio.
+      if (group.addresses.length === 1 && !fresh.has(group.addresses[0]!)) fresh.set(group.addresses[0]!, group);
+    };
+    rows.forEach(add);
     const missing = () => [...wanted].some((key) => !fresh.has(key));
     // Puede que sigan existiendo fuera de la búsqueda o de las páginas cargadas.
     if (missing() && (search || rows.length < totalGroups)) {
@@ -116,17 +133,17 @@
         const page = await session.backend.listSenders(request(offset, 100_000, ""));
         if (current !== sequence) return;
         if (page.groups.length === 0) break;
-        for (const group of page.groups) if (!fresh.has(group.key)) fresh.set(group.key, group);
+        page.groups.forEach(add);
         offset += page.groups.length;
         total = page.totalGroups;
       }
     }
-    const update = (group: SenderGroup): SenderGroup[] => {
+    const update = (group: SenderEntry): SenderEntry[] => {
       const found = fresh.get(group.key);
       // Lo marcado durante la consulta se deja como está.
       return found ? [found] : wanted.has(group.key) ? [] : [group];
     };
-    session.selected = session.selected.flatMap(update);
+    session.selected = unique(session.selected.flatMap(update));
     if (session.focused) session.focused = update(session.focused)[0] ?? null;
   }
 
@@ -144,7 +161,7 @@
 
   let view: string | null = null;
   $effect(() => {
-    const next = `${session.accountId} ${session.groupBy} ${session.inboxOnly}`;
+    const next = JSON.stringify([session.scope, session.groupBy]);
     // Leídos aquí para que cambiarlos repita la consulta.
     void [search, sort, descending];
     untrack(() => {
@@ -153,6 +170,7 @@
         if (view !== null) session.clearSelection();
         view = next;
         groups = [];
+        expanded.clear();
         loaded = false;
       }
       toTop();
@@ -189,15 +207,39 @@
     return () => observer.disconnect();
   });
 
-  function toggle(group: SenderGroup) {
-    session.selected = marked.has(group.key)
-      ? session.selected.filter((g) => g.key !== group.key)
-      : [...session.selected, group];
+  function mark(entry: SenderEntry): "all" | "some" | "none" {
+    if (marked.has(entry.key) || (entry.parent !== undefined && marked.has(entry.parent))) return "all";
+    return entry.subgroups.some((child) => marked.has(child.key)) ? "some" : "none";
+  }
+
+  function toggle(entry: SenderEntry) {
+    const others = session.selected.filter((g) => g.key !== entry.key && g.parent !== entry.key);
+    const domain = groups.find((g) => g.key === entry.parent);
+    if (!domain) {
+      session.selected = marked.has(entry.key) ? others : [...others, entry];
+      return;
+    }
+    const siblings = nested(domain).filter((g) => g.key !== entry.key);
+    if (marked.has(domain.key))
+      // El dominio deja de estar entero: quedan marcadas sus demás direcciones.
+      session.selected = [...others.filter((g) => g.key !== domain.key), ...siblings];
+    else if (marked.has(entry.key)) session.selected = others;
+    else if (siblings.every((g) => marked.has(g.key)))
+      session.selected = [...others.filter((g) => g.parent !== domain.key), domain];
+    else session.selected = [...others, entry];
   }
 
   function markLoaded() {
     const shown = new Set(groups.map((g) => g.key));
-    session.selected = [...session.selected.filter((g) => !shown.has(g.key)), ...groups];
+    session.selected = [
+      ...session.selected.filter((g) => !shown.has(g.key) && !shown.has(g.parent ?? g.key)),
+      ...groups,
+    ];
+  }
+
+  function expand(key: string, open = !expanded.has(key)) {
+    if (open) expanded.add(key);
+    else expanded.delete(key);
   }
 
   async function protect(group: SenderGroup) {
@@ -210,8 +252,15 @@
   }
 
   async function navigate(event: KeyboardEvent, index: number) {
-    const last = groups.length - 1;
+    const last = entries.length - 1;
+    const entry = entries[index]!;
+    if (entry.subgroups.length > 0 && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+      event.preventDefault();
+      return expand(entry.key, event.key === "ArrowRight");
+    }
     const steps: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: last };
+    // Desde una dirección, a su dominio.
+    if (entry.parent !== undefined) steps.ArrowLeft = entries.findIndex((g) => g.key === entry.parent);
     const step = steps[event.key];
     if (step === undefined || !viewport) return;
     event.preventDefault();
@@ -253,7 +302,11 @@
         <label><input type="radio" value="address" bind:group={session.groupBy} /> Remitente</label>
         <label><input type="radio" value="domain" bind:group={session.groupBy} /> Dominio</label>
       </fieldset>
-      <label><input type="checkbox" bind:checked={session.inboxOnly} /> Solo recibidos</label>
+      {#if session.today}
+        <span class="muted">Recibidos de hoy</span>
+      {:else}
+        <label><input type="checkbox" bind:checked={session.inboxOnly} /> Solo recibidos</label>
+      {/if}
     </div>
     <div class="controls">
       <button type="button" onclick={markLoaded} disabled={groups.length === 0}>Marcar todos los cargados</button>
@@ -261,7 +314,7 @@
         Quitar marcas
       </button>
       <span class="summary muted num">
-        {#if session.selected.length > 0}{formatCount(session.selected.length)} marcados ·{/if}
+        {#if session.selected.length > 0}{formatCount(session.selected.length)} {session.selected.length === 1 ? "marcado" : "marcados"} ·{/if}
         {#if loaded}
           {formatCount(totalGroups)} {session.groupBy === "domain" ? "grupos" : "remitentes"} ·
           {formatCount(totalMessages)} correos
@@ -279,11 +332,13 @@
 
   {#if groups.length > 0}
     <div class="viewport" bind:this={viewport} onscroll={() => (scrollTop = viewport!.scrollTop)}>
-      <ul aria-label="Remitentes" style:height="{groups.length * ROW}px">
+      <ul aria-label="Remitentes" style:height="{entries.length * ROW}px">
         {#each visible as group, i (group.key)}
           <SenderRow
-            {group} groupBy={session.groupBy} index={first + i} total={totalGroups} top={(first + i) * ROW}
-            checked={marked.has(group.key)} focused={session.focused?.key === group.key}
+            {group} groupBy={session.groupBy} index={first + i} top={(first + i) * ROW}
+            total={totalGroups + entries.length - groups.length}
+            expanded={expanded.has(group.key)} onexpand={() => expand(group.key)}
+            mark={mark(group)} focused={session.focused?.key === group.key}
             onmark={() => toggle(group)} onopen={() => (session.focused = group)}
             onprotect={() => protect(group)} onnavigate={(event) => navigate(event, first + i)}
           />
@@ -296,6 +351,8 @@
         Cargando remitentes…
       {:else if search}
         Ningún remitente coincide con la búsqueda.
+      {:else if session.today}
+        No queda nada de hoy en Recibidos.
       {:else}
         Todavía no hay remitentes.
       {/if}

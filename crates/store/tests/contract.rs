@@ -200,8 +200,9 @@ fn save_batch_is_atomic_when_a_message_fails() {
         .list_messages(&MessageQuery {
             account_ids: Some(vec![account.id]),
             group_by: GroupBy::Address,
-            key: "a@tienda.com".into(),
+            key: Some("a@tienda.com".into()),
             inbox_only: false,
+            since: None,
             offset: 0,
             limit: 10,
         })
@@ -234,8 +235,9 @@ fn lists_over_forty_thousand_ids_stay_within_sqlite_limits() {
         .list_messages(&MessageQuery {
             account_ids: Some(vec![account.id]),
             group_by: GroupBy::Address,
-            key: "a@tienda.com".into(),
+            key: Some("a@tienda.com".into()),
             inbox_only: false,
+            since: None,
             offset: 0,
             limit: 40_001,
         })
@@ -250,6 +252,7 @@ fn lists_over_forty_thousand_ids_stay_within_sqlite_limits() {
         .select_trash_targets(&grust_core::TrashSelection {
             account_ids: None,
             inbox_only: false,
+            since: None,
             target: grust_core::TrashTarget::Messages { ids: ids.clone() },
         })
         .unwrap();

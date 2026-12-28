@@ -17,6 +17,10 @@ export function formatDate(seconds: number, now = new Date()): string {
   return date.toLocaleDateString("es", { day: "numeric", month: "short", year });
 }
 
+/** "09:05" */
+export const formatTime = (seconds: number): string =>
+  new Date(seconds * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+
 const ERRORS: Record<ErrorCode, string> = {
   auth_failed: "Gmail rechazó la contraseña de aplicación.",
   network: "No hay conexión con el servidor. Inténtalo de nuevo.",

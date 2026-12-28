@@ -294,47 +294,13 @@ impl Store for SqliteStore {
 
     fn list_senders(&self, query: &SenderQuery) -> Result<SenderPage> {
         let inner = self.lock()?;
-        let visible = load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only)?;
+        let visible =
+            load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only, query.since)?;
         let protected = load_protected(&inner.conn)?;
         let unsubscribed = load_unsubscribes(&inner.conn)?;
-        let mut groups: BTreeMap<String, SenderGroup> = BTreeMap::new();
-        for message in &visible {
-            let key = group_key(message, query.group_by);
-            let group = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
-                key,
-                name: message.row.name.clone(),
-                addresses: vec![],
-                count: 0,
-                unread: 0,
-                size_bytes: 0,
-                last_date: message.row.date,
-                can_unsubscribe: false,
-                transactional: false,
-                protected: false,
-                unsubscribe_requested_at: None,
-                per_account: vec![],
-            });
-            group.count += 1;
-            group.unread += u32::from(!message.row.seen);
-            group.size_bytes += u64::from(message.row.size);
-            group.can_unsubscribe |= message.unsubscribe.is_some();
-            group.transactional |= message.row.transactional;
-            group.protected |= protected.contains(&message.row.address);
-            group.unsubscribe_requested_at = group.unsubscribe_requested_at.max(
-                unsubscribed.get(&(message.row.account_id, message.row.address.clone())).copied(),
-            );
-            if let Err(at) = group.addresses.binary_search(&message.row.address) {
-                group.addresses.insert(at, message.row.address.clone());
-            }
-            match group.per_account.binary_search_by_key(&message.row.account_id, |a| a.account_id)
-            {
-                Ok(at) => group.per_account[at].count += 1,
-                Err(at) => group
-                    .per_account
-                    .insert(at, AccountCount { account_id: message.row.account_id, count: 1 }),
-            }
-        }
-        let mut groups: Vec<_> = groups.into_values().collect();
+        drop(inner);
+        let group = |by| sorted_groups(&visible, &protected, &unsubscribed, query, by);
+        let mut groups = group(query.group_by);
         if let Some(text) =
             query.search.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
         {
@@ -343,30 +309,22 @@ impl Store for SqliteStore {
                     || g.addresses.iter().any(|a| a.contains(&text))
             });
         }
-        groups.sort_by(|a, b| {
-            let name = |g: &SenderGroup| g.name.as_ref().unwrap_or(&g.key).to_lowercase();
-            let order = match query.sort {
-                SenderSort::Count => a.count.cmp(&b.count),
-                SenderSort::Size => a.size_bytes.cmp(&b.size_bytes),
-                SenderSort::LastDate => a.last_date.cmp(&b.last_date),
-                SenderSort::Name => name(a).cmp(&name(b)),
-            };
-            let order = if query.descending { order.reverse() } else { order };
-            order.then_with(|| a.key.cmp(&b.key))
-        });
-        Ok(SenderPage {
-            total_groups: groups.len() as u32,
-            total_messages: groups.iter().map(|g| g.count).sum(),
-            groups: page(groups, query.offset, query.limit),
-        })
+        let (total_groups, total_messages) =
+            (groups.len() as u32, groups.iter().map(|g| g.count).sum());
+        let mut groups = page(groups, query.offset, query.limit);
+        if query.group_by == GroupBy::Domain {
+            sender::nest_addresses(&mut groups, group(GroupBy::Address));
+        }
+        Ok(SenderPage { groups, total_groups, total_messages })
     }
 
     fn list_messages(&self, query: &MessageQuery) -> Result<MessagePage> {
         let inner = self.lock()?;
-        let visible = load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only)?;
+        let visible =
+            load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only, query.since)?;
         let rows: Vec<_> = visible
             .into_iter()
-            .filter(|m| group_key(m, query.group_by) == query.key)
+            .filter(|m| query.key.as_ref().is_none_or(|key| group_key(m, query.group_by) == *key))
             .map(|m| m.row)
             .collect();
         Ok(MessagePage {
@@ -453,8 +411,12 @@ impl Store for SqliteStore {
 
     fn select_trash_targets(&self, selection: &TrashSelection) -> Result<TrashTargets> {
         let inner = self.lock()?;
-        let visible =
-            load_visible(&inner.conn, selection.account_ids.as_deref(), selection.inbox_only)?;
+        let visible = load_visible(
+            &inner.conn,
+            selection.account_ids.as_deref(),
+            selection.inbox_only,
+            selection.since,
+        )?;
         let protected = load_protected(&inner.conn)?;
         let mut out = TrashTargets::default();
         let mut seen_per_key: HashMap<String, u32> = HashMap::new();
@@ -670,7 +632,7 @@ impl Store for SqliteStore {
         keys: &[String],
     ) -> Result<Vec<UnsubscribeSource>> {
         let inner = self.lock()?;
-        let visible = load_visible(&inner.conn, account_ids, false)?;
+        let visible = load_visible(&inner.conn, account_ids, false, None)?;
         let wanted: HashSet<&str> = keys.iter().map(String::as_str).collect();
         let mut found: BTreeMap<(AccountId, String), UnsubscribeSource> = BTreeMap::new();
         for message in visible {
@@ -729,10 +691,71 @@ impl Store for SqliteStore {
     }
 }
 
+/// Sin aplicar la búsqueda.
+fn sorted_groups(
+    visible: &[Visible],
+    protected: &BTreeSet<String>,
+    unsubscribed: &HashMap<(AccountId, String), i64>,
+    query: &SenderQuery,
+    by: GroupBy,
+) -> Vec<SenderGroup> {
+    let mut groups: BTreeMap<String, SenderGroup> = BTreeMap::new();
+    for message in visible {
+        let key = group_key(message, by);
+        let group = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
+            key,
+            name: message.row.name.clone(),
+            addresses: vec![],
+            count: 0,
+            unread: 0,
+            size_bytes: 0,
+            last_date: message.row.date,
+            can_unsubscribe: false,
+            transactional: false,
+            protected: false,
+            unsubscribe_requested_at: None,
+            per_account: vec![],
+            subgroups: vec![],
+        });
+        group.count += 1;
+        group.unread += u32::from(!message.row.seen);
+        group.size_bytes += u64::from(message.row.size);
+        group.can_unsubscribe |= message.unsubscribe.is_some();
+        group.transactional |= message.row.transactional;
+        group.protected |= protected.contains(&message.row.address);
+        group.unsubscribe_requested_at = group
+            .unsubscribe_requested_at
+            .max(unsubscribed.get(&(message.row.account_id, message.row.address.clone())).copied());
+        if let Err(at) = group.addresses.binary_search(&message.row.address) {
+            group.addresses.insert(at, message.row.address.clone());
+        }
+        match group.per_account.binary_search_by_key(&message.row.account_id, |a| a.account_id) {
+            Ok(at) => group.per_account[at].count += 1,
+            Err(at) => group
+                .per_account
+                .insert(at, AccountCount { account_id: message.row.account_id, count: 1 }),
+        }
+    }
+    let mut groups: Vec<_> = groups.into_values().collect();
+    groups.sort_by(|a, b| {
+        let name = |g: &SenderGroup| g.name.as_ref().unwrap_or(&g.key).to_lowercase();
+        let order = match query.sort {
+            SenderSort::Count => a.count.cmp(&b.count),
+            SenderSort::Size => a.size_bytes.cmp(&b.size_bytes),
+            SenderSort::LastDate => a.last_date.cmp(&b.last_date),
+            SenderSort::Name => name(a).cmp(&name(b)),
+        };
+        let order = if query.descending { order.reverse() } else { order };
+        order.then_with(|| a.key.cmp(&b.key))
+    });
+    groups
+}
+
 fn load_visible(
     conn: &Connection,
     accounts: Option<&[AccountId]>,
     inbox_only: bool,
+    since: Option<i64>,
 ) -> Result<Vec<Visible>> {
     let sql = format!(
         "SELECT m.id, m.account_id, m.uid, m.from_address, m.from_name, m.subject, m.date, m.size,
@@ -741,11 +764,12 @@ fn load_visible(
          FROM messages m
          WHERE {HIDDEN}
            AND (?1 = 0 OR m.in_inbox = 1)
+           AND m.date >= ?2
          ORDER BY m.date DESC, m.uid DESC, m.id DESC"
     );
     let mut stmt = conn.prepare(&sql).map_err(storage)?;
     let rows = stmt
-        .query_map([i64::from(inbox_only)], |row| {
+        .query_map([i64::from(inbox_only), since.unwrap_or(i64::MIN)], |row| {
             let unsubscribe = match row.get::<_, Option<String>>(12)? {
                 Some(list_unsubscribe) => Some(UnsubscribeHeaders {
                     list_unsubscribe,

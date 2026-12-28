@@ -1,5 +1,9 @@
 //! Reglas puras sobre remitentes.
 
+use std::collections::HashMap;
+
+use crate::types::SenderGroup;
+
 const PERSONAL_DOMAINS: &[&str] = &[
     "gmail.com",
     "googlemail.com",
@@ -104,6 +108,22 @@ pub fn looks_transactional(subject: &str) -> bool {
     let subject = subject.to_lowercase();
     TRANSACTIONAL_PHRASES.iter().any(|p| subject.contains(p))
         || subject.split(|c: char| !c.is_alphanumeric()).any(|w| TRANSACTIONAL_WORDS.contains(&w))
+}
+
+/// Reparte los grupos por dirección, ya ordenados, dentro de los dominios que reúnen varias.
+pub fn nest_addresses(domains: &mut [SenderGroup], addresses: Vec<SenderGroup>) {
+    let index: HashMap<String, usize> = domains
+        .iter()
+        .enumerate()
+        // Sin dominio no hay subgrupos: su clave vacía es también la de una dirección.
+        .filter(|(_, domain)| !domain.key.is_empty() && domain.addresses.len() > 1)
+        .map(|(at, domain)| (domain.key.clone(), at))
+        .collect();
+    for address in addresses {
+        if let Some(&at) = index.get(&domain_key(&address.key)) {
+            domains[at].subgroups.push(address);
+        }
+    }
 }
 
 #[cfg(test)]

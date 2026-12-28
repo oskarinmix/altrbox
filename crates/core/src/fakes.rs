@@ -298,7 +298,12 @@ impl Data {
         self.next_id
     }
     /// Visibles, del más nuevo al más viejo.
-    fn visible(&self, accounts: Option<&[AccountId]>, inbox_only: bool) -> Vec<&Saved> {
+    fn visible(
+        &self,
+        accounts: Option<&[AccountId]>,
+        inbox_only: bool,
+        since: Option<i64>,
+    ) -> Vec<&Saved> {
         let hidden: BTreeSet<MessageId> = self
             .operations
             .values()
@@ -312,10 +317,64 @@ impl Data {
             .values()
             .filter(|m| in_accounts(accounts, m.row.account_id))
             .filter(|m| !inbox_only || m.row.in_inbox)
+            .filter(|m| since.is_none_or(|since| m.row.date >= since))
             .filter(|m| !hidden.contains(&m.row.id))
             .collect();
         rows.sort_by_key(|m| std::cmp::Reverse((m.row.date, m.row.uid, m.row.id)));
         rows
+    }
+    /// Grupos ordenados, sin aplicar la búsqueda.
+    fn group(&self, q: &SenderQuery, by: GroupBy) -> Vec<SenderGroup> {
+        let mut groups: BTreeMap<String, SenderGroup> = BTreeMap::new();
+        for m in self.visible(q.account_ids.as_deref(), q.inbox_only, q.since) {
+            let key = key_of(&m.row.address, by);
+            let g = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
+                key,
+                name: m.row.name.clone(),
+                addresses: vec![],
+                count: 0,
+                unread: 0,
+                size_bytes: 0,
+                last_date: m.row.date,
+                can_unsubscribe: false,
+                transactional: false,
+                protected: false,
+                unsubscribe_requested_at: None,
+                per_account: vec![],
+                subgroups: vec![],
+            });
+            g.count += 1;
+            g.unread += u32::from(!m.row.seen);
+            g.size_bytes += u64::from(m.row.size);
+            g.can_unsubscribe |= m.unsubscribe.is_some();
+            g.transactional |= m.row.transactional;
+            g.protected |= self.protected.contains(&m.row.address);
+            g.unsubscribe_requested_at = g
+                .unsubscribe_requested_at
+                .max(self.unsubscribed.get(&(m.row.account_id, m.row.address.clone())).copied());
+            if let Err(at) = g.addresses.binary_search(&m.row.address) {
+                g.addresses.insert(at, m.row.address.clone());
+            }
+            match g.per_account.binary_search_by_key(&m.row.account_id, |a| a.account_id) {
+                Ok(at) => g.per_account[at].count += 1,
+                Err(at) => g
+                    .per_account
+                    .insert(at, AccountCount { account_id: m.row.account_id, count: 1 }),
+            }
+        }
+        let mut groups: Vec<_> = groups.into_values().collect();
+        groups.sort_by(|a, b| {
+            let name = |g: &SenderGroup| g.name.as_ref().unwrap_or(&g.key).to_lowercase();
+            let order = match q.sort {
+                SenderSort::Count => a.count.cmp(&b.count),
+                SenderSort::Size => a.size_bytes.cmp(&b.size_bytes),
+                SenderSort::LastDate => a.last_date.cmp(&b.last_date),
+                SenderSort::Name => name(a).cmp(&name(b)),
+            };
+            let order = if q.descending { order.reverse() } else { order };
+            order.then_with(|| a.key.cmp(&b.key))
+        });
+        groups
     }
     fn operation(&mut self, id: OperationId) -> Result<&mut SavedOperation> {
         self.operations.get_mut(&id).ok_or_else(not_found)
@@ -461,43 +520,7 @@ impl Store for FakeStore {
 
     fn list_senders(&self, q: &SenderQuery) -> Result<SenderPage> {
         let d = self.0.lock().unwrap();
-        let mut groups: BTreeMap<String, SenderGroup> = BTreeMap::new();
-        for m in d.visible(q.account_ids.as_deref(), q.inbox_only) {
-            let key = key_of(&m.row.address, q.group_by);
-            let g = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
-                key,
-                name: m.row.name.clone(),
-                addresses: vec![],
-                count: 0,
-                unread: 0,
-                size_bytes: 0,
-                last_date: m.row.date,
-                can_unsubscribe: false,
-                transactional: false,
-                protected: false,
-                unsubscribe_requested_at: None,
-                per_account: vec![],
-            });
-            g.count += 1;
-            g.unread += u32::from(!m.row.seen);
-            g.size_bytes += u64::from(m.row.size);
-            g.can_unsubscribe |= m.unsubscribe.is_some();
-            g.transactional |= m.row.transactional;
-            g.protected |= d.protected.contains(&m.row.address);
-            g.unsubscribe_requested_at = g
-                .unsubscribe_requested_at
-                .max(d.unsubscribed.get(&(m.row.account_id, m.row.address.clone())).copied());
-            if let Err(at) = g.addresses.binary_search(&m.row.address) {
-                g.addresses.insert(at, m.row.address.clone());
-            }
-            match g.per_account.binary_search_by_key(&m.row.account_id, |a| a.account_id) {
-                Ok(at) => g.per_account[at].count += 1,
-                Err(at) => g
-                    .per_account
-                    .insert(at, AccountCount { account_id: m.row.account_id, count: 1 }),
-            }
-        }
-        let mut groups: Vec<_> = groups.into_values().collect();
+        let mut groups = d.group(q, q.group_by);
         if let Some(text) =
             q.search.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
         {
@@ -506,29 +529,20 @@ impl Store for FakeStore {
                     || g.addresses.iter().any(|a| a.contains(&text))
             });
         }
-        groups.sort_by(|a, b| {
-            let name = |g: &SenderGroup| g.name.as_ref().unwrap_or(&g.key).to_lowercase();
-            let order = match q.sort {
-                SenderSort::Count => a.count.cmp(&b.count),
-                SenderSort::Size => a.size_bytes.cmp(&b.size_bytes),
-                SenderSort::LastDate => a.last_date.cmp(&b.last_date),
-                SenderSort::Name => name(a).cmp(&name(b)),
-            };
-            let order = if q.descending { order.reverse() } else { order };
-            order.then_with(|| a.key.cmp(&b.key))
-        });
-        Ok(SenderPage {
-            total_groups: groups.len() as u32,
-            total_messages: groups.iter().map(|g| g.count).sum(),
-            groups: page(groups, q.offset, q.limit),
-        })
+        let (total_groups, total_messages) =
+            (groups.len() as u32, groups.iter().map(|g| g.count).sum());
+        let mut groups = page(groups, q.offset, q.limit);
+        if q.group_by == GroupBy::Domain {
+            sender::nest_addresses(&mut groups, d.group(q, GroupBy::Address));
+        }
+        Ok(SenderPage { groups, total_groups, total_messages })
     }
     fn list_messages(&self, q: &MessageQuery) -> Result<MessagePage> {
         let d = self.0.lock().unwrap();
         let rows: Vec<_> = d
-            .visible(q.account_ids.as_deref(), q.inbox_only)
+            .visible(q.account_ids.as_deref(), q.inbox_only, q.since)
             .into_iter()
-            .filter(|m| key_of(&m.row.address, q.group_by) == q.key)
+            .filter(|m| q.key.as_ref().is_none_or(|key| key_of(&m.row.address, q.group_by) == *key))
             .map(|m| m.row.clone())
             .collect();
         Ok(MessagePage { total: rows.len() as u32, messages: page(rows, q.offset, q.limit) })
@@ -552,7 +566,7 @@ impl Store for FakeStore {
         let d = self.0.lock().unwrap();
         let mut out = TrashTargets::default();
         let mut seen_per_key: HashMap<String, u32> = HashMap::new();
-        for m in d.visible(s.account_ids.as_deref(), s.inbox_only) {
+        for m in d.visible(s.account_ids.as_deref(), s.inbox_only, s.since) {
             let chosen = match &s.target {
                 TrashTarget::Messages { ids } => ids.contains(&m.row.id),
                 TrashTarget::Senders { group_by, keys, scope, .. } => {
@@ -696,7 +710,7 @@ impl Store for FakeStore {
     ) -> Result<Vec<UnsubscribeSource>> {
         let d = self.0.lock().unwrap();
         let mut found: BTreeMap<(AccountId, String), UnsubscribeSource> = BTreeMap::new();
-        for m in d.visible(account_ids, false) {
+        for m in d.visible(account_ids, false, None) {
             let Some(headers) = &m.unsubscribe else { continue };
             if keys.contains(&key_of(&m.row.address, group_by)) {
                 found.entry((m.row.account_id, m.row.address.clone())).or_insert_with(|| {

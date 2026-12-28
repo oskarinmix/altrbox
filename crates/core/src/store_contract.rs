@@ -33,6 +33,7 @@ pub fn senders(group_by: GroupBy) -> SenderQuery {
         account_ids: None,
         group_by,
         inbox_only: false,
+        since: None,
         search: None,
         sort: SenderSort::Count,
         descending: true,
@@ -45,6 +46,7 @@ pub fn trash(keys: &[&str], scope: TrashScope) -> TrashSelection {
     TrashSelection {
         account_ids: None,
         inbox_only: false,
+        since: None,
         target: TrashTarget::Senders {
             group_by: GroupBy::Address,
             keys: keys.iter().map(|k| k.to_string()).collect(),
@@ -111,11 +113,63 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
         ("contenido", bodies),
         ("identificadores sin reutilizar", ids_are_never_reused),
         ("misma fecha", same_date_keeps_arrival_order),
+        ("desde una fecha", since_a_date),
+        ("sin dominio", addresses_without_domain),
     ];
     for (name, case) in cases {
         println!("contrato: {name}");
         case(make().as_ref());
     }
+}
+
+/// Las direcciones sin dominio se juntan, pero no se despliegan: su clave se confundiría.
+fn addresses_without_domain(store: &dyn Store) {
+    let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
+    let batch = [message(1, "", "Hola", 1), message(2, "roto", "Hola", 2)];
+    store.save_batch(account, &batch, &SyncState::default()).unwrap();
+    let page = store.list_senders(&senders(GroupBy::Domain)).unwrap();
+    assert_eq!((page.groups.len(), page.groups[0].count), (1, 2));
+    assert!(page.groups[0].subgroups.is_empty());
+}
+
+/// El límite de fecha vale para listas y papelera: lo anterior no se cuenta ni se toca.
+fn since_a_date(store: &dyn Store) {
+    let (one, _) = seed(store);
+    let since = Some(30);
+    let page = store.list_senders(&SenderQuery { since, ..senders(GroupBy::Address) }).unwrap();
+    let counts: Vec<_> = page.groups.iter().map(|g| (g.key.as_str(), g.count)).collect();
+    assert_eq!(counts, [("a@tienda.com", 2), ("b@tienda.com", 1)]);
+    assert_eq!((page.total_groups, page.total_messages), (2, 3));
+    let page = store.list_senders(&SenderQuery { since, ..senders(GroupBy::Domain) }).unwrap();
+    assert_eq!(page.groups[0].count, 3);
+    assert_eq!(page.groups[0].subgroups.iter().map(|g| g.count).collect::<Vec<_>>(), [2, 1]);
+
+    // Sin clave: los de todos los remitentes, del más nuevo al más antiguo.
+    let all = MessageQuery {
+        account_ids: None,
+        group_by: GroupBy::Domain,
+        key: None,
+        inbox_only: false,
+        since,
+        offset: 0,
+        limit: 10,
+    };
+    let dates = |query: &MessageQuery| -> Vec<i64> {
+        store.list_messages(query).unwrap().messages.iter().map(|m| m.date).collect()
+    };
+    assert_eq!(dates(&all), [50, 40, 30]);
+    assert_eq!(dates(&MessageQuery { inbox_only: true, ..all.clone() }), [50, 30]);
+    assert_eq!(dates(&MessageQuery { since: None, ..all.clone() }).len(), 5);
+    assert_eq!(dates(&MessageQuery { key: Some("tienda.com".into()), ..all }), [50, 40, 30]);
+
+    let selection = |scope| TrashSelection {
+        since,
+        account_ids: Some(vec![one]),
+        ..trash(&["a@tienda.com"], scope)
+    };
+    assert_eq!(uids(store, &selection(TrashScope::All)), [3]);
+    // El alcance se aplica dentro del límite.
+    assert!(uids(store, &selection(TrashScope::KeepLatest { count: 1 })).is_empty());
 }
 
 /// El análisis guarda primero los nuevos: a igual fecha decide el UID, no el orden de guardado.
@@ -179,6 +233,35 @@ fn grouping(store: &dyn Store) {
     assert_eq!(page.total_groups, 1);
     assert_eq!(page.groups[0].key, "tienda.com");
     assert_eq!(page.groups[0].addresses, ["a@tienda.com", "b@tienda.com"]);
+    // Los subgrupos son los mismos grupos que al agrupar por dirección, en el mismo orden.
+    let by_address = store.list_senders(&senders(GroupBy::Address)).unwrap().groups;
+    assert!(by_address.iter().all(|g| g.subgroups.is_empty()));
+    assert_eq!(page.groups[0].subgroups, by_address);
+    let ascending = SenderQuery { descending: false, ..senders(GroupBy::Domain) };
+    let page = store.list_senders(&ascending).unwrap();
+    assert_eq!(page.groups[0].subgroups[0].key, "b@tienda.com");
+
+    // Ni una dirección única ni el correo personal forman subgrupos.
+    let batch = [
+        message(5, "ana@gmail.com", "x", 1),
+        message(6, "luis@gmail.com", "x", 1),
+        message(7, "solo@uno.com", "x", 1),
+        message(8, "x@mail.uno.net", "x", 1),
+        message(9, "y@uno.net", "x", 1),
+    ];
+    let three = store.add_account(&new_account("tres@gmail.com")).unwrap().id;
+    store.save_batch(three, &batch, &SyncState::default()).unwrap();
+    let only = SenderQuery { account_ids: Some(vec![three]), ..senders(GroupBy::Domain) };
+    let nested: Vec<_> = store
+        .list_senders(&only)
+        .unwrap()
+        .groups
+        .into_iter()
+        .map(|g| (g.key, g.subgroups.len()))
+        .collect();
+    let expected = [("uno.net", 2), ("ana@gmail.com", 0), ("luis@gmail.com", 0), ("uno.com", 0)];
+    assert_eq!(nested, expected.map(|(key, count)| (key.to_owned(), count)));
+    store.remove_account(three).unwrap();
 
     let inbox = SenderQuery { inbox_only: true, ..senders(GroupBy::Address) };
     assert_eq!(store.list_senders(&inbox).unwrap().total_messages, 4);
@@ -212,8 +295,9 @@ fn search_sort_and_paging(store: &dyn Store) {
     let messages = MessageQuery {
         account_ids: None,
         group_by: GroupBy::Address,
-        key: "a@tienda.com".into(),
+        key: Some("a@tienda.com".into()),
         inbox_only: false,
+        since: None,
         offset: 1,
         limit: 2,
     };
@@ -227,8 +311,9 @@ fn batches(store: &dyn Store) {
     let before = store.list_messages(&MessageQuery {
         account_ids: Some(vec![one]),
         group_by: GroupBy::Address,
-        key: "b@tienda.com".into(),
+        key: Some("b@tienda.com".into()),
         inbox_only: false,
+        since: None,
         offset: 0,
         limit: 10,
     });
@@ -281,8 +366,9 @@ fn trash_selection(store: &dyn Store) {
         .list_messages(&MessageQuery {
             account_ids: Some(vec![one]),
             group_by: GroupBy::Address,
-            key: a[0].into(),
+            key: Some(a[0].into()),
             inbox_only: false,
+            since: None,
             offset: 0,
             limit: 1,
         })
@@ -292,6 +378,7 @@ fn trash_selection(store: &dyn Store) {
     let picked = TrashSelection {
         account_ids: None,
         inbox_only: false,
+        since: None,
         target: TrashTarget::Messages { ids: vec![flagged] },
     };
     assert_eq!(uids(store, &picked), [3]);

@@ -73,13 +73,13 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     const domain = address.split("@")[1] ?? "";
     return groupBy === "address" || PERSONAL.includes(domain) ? address : domain;
   };
-  const visible = (accountIds: number[] | null, inboxOnly: boolean) => {
+  const visible = (accountIds: number[] | null, inboxOnly: boolean, since: number | null) => {
     const hidden = new Set<number>();
     for (const { operation, ids } of operations.values())
       if (["waiting", "paused", "running"].includes(operation.state)) ids.forEach((id) => hidden.add(id));
     return messages
       .filter((m) => !hidden.has(m.id) && (!accountIds || accountIds.includes(m.accountId)))
-      .filter((m) => !inboxOnly || m.inInbox)
+      .filter((m) => (!inboxOnly || m.inInbox) && (since === null || m.date >= since))
       .sort((a, b) => b.date - a.date || b.id - a.id);
   };
   const setState = (id: number, change: Partial<Operation>) => {
@@ -100,12 +100,12 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
 
   const groups = (q: SenderQuery): SenderGroup[] => {
     const found = new Map<string, SenderGroup>();
-    for (const m of visible(q.accountIds, q.inboxOnly)) {
+    for (const m of visible(q.accountIds, q.inboxOnly, q.since)) {
       const key = keyOf(m.address, q.groupBy);
       const g = found.get(key) ?? {
         key, name: m.name, addresses: [], count: 0, unread: 0, sizeBytes: 0, lastDate: m.date,
         canUnsubscribe: m.address.endsWith(".example"), transactional: false, protected: false,
-        unsubscribeRequestedAt: null, perAccount: [],
+        unsubscribeRequestedAt: null, perAccount: [], subgroups: [],
       };
       found.set(key, g);
       g.count++;
@@ -153,14 +153,21 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     syncNow: async () => {},
     async listSenders(query) {
       const all = groups(query);
+      const page = all.slice(query.offset, query.offset + query.limit);
+      if (query.groupBy === "domain")
+        for (const child of groups({ ...query, groupBy: "address", search: null })) {
+          const parent = page.find((g) => g.key !== "" && g.key === keyOf(child.key, "domain"));
+          if (parent && parent.addresses.length > 1) parent.subgroups.push(child);
+        }
       return {
-        groups: all.slice(query.offset, query.offset + query.limit),
+        groups: page,
         totalGroups: all.length,
         totalMessages: all.reduce((sum, g) => sum + g.count, 0),
       };
     },
     async listMessages(q) {
-      const all = visible(q.accountIds, q.inboxOnly).filter((m) => keyOf(m.address, q.groupBy) === q.key);
+      const all = visible(q.accountIds, q.inboxOnly, q.since)
+        .filter((m) => q.key === null || keyOf(m.address, q.groupBy) === q.key);
       return { messages: all.slice(q.offset, q.offset + q.limit), total: all.length };
     },
     async openMessage(messageId) {
@@ -178,9 +185,9 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     },
     loadRemoteImages: async () =>
       `<p>Con imágenes</p><img alt="Foto" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">`,
-    async previewTrash({ accountIds, inboxOnly, target }) {
+    async previewTrash({ accountIds, inboxOnly, since, target }) {
       const seen = new Map<string, number>();
-      const chosen = visible(accountIds, inboxOnly).filter((m) => {
+      const chosen = visible(accountIds, inboxOnly, since).filter((m) => {
         if (target.type === "messages") return target.ids.includes(m.id);
         const key = keyOf(m.address, target.groupBy);
         if (!target.keys.includes(key)) return false;
@@ -251,7 +258,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
         .filter((o) => ["waiting", "paused", "running", "partial", "failed"].includes(o.state)),
     async previewUnsubscribe(accountIds, groupBy, keys) {
       const items: UnsubscribePreview["items"] = [];
-      for (const m of visible(accountIds, false)) {
+      for (const m of visible(accountIds, false, null)) {
         if (!keys.includes(keyOf(m.address, groupBy)) || !m.address.endsWith(".example")) continue;
         if (items.some((i) => i.accountId === m.accountId && i.address === m.address)) continue;
         const domain = m.address.split("@")[1]!;

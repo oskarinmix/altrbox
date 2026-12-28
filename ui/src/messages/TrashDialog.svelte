@@ -11,12 +11,14 @@
     accounts: Account[];
     accountIds: number[] | null;
     inboxOnly: boolean;
+    /** Con fecha, solo se mandan los de hoy. */
+    since: number | null;
     target: Target;
     onclose: () => void;
     /** La operación quedó creada. */
     ondone: () => void;
   }
-  let { backend, accounts, accountIds, inboxOnly, target, onclose, ondone }: Props = $props();
+  let { backend, accounts, accountIds, inboxOnly, since, target, onclose, ondone }: Props = $props();
 
   let scopeType = $state<TrashScope["type"]>("all");
   let keep = $state<number | null>(10);
@@ -41,8 +43,8 @@
     return { type: "olderThan", date: new Date(year, month - 1, day).getTime() / 1000 };
   });
   const selection = $derived.by((): TrashSelection | null => {
-    if (target.type === "messages") return { accountIds, inboxOnly, target };
-    return scope && { accountIds, inboxOnly, target: { ...target, scope, includeFlagged } };
+    if (target.type === "messages") return { accountIds, inboxOnly, since, target };
+    return scope && { accountIds, inboxOnly, since, target: { ...target, scope, includeFlagged } };
   });
   // Solo vale la vista previa de lo que está elegido ahora.
   const preview = $derived(saved && saved.selection === selection ? saved.preview : null);
@@ -118,6 +120,7 @@
   <p class="muted">Gmail conserva la papelera 30 días.</p>
 
   {#if target.type === "senders"}
+    {#if since !== null}<p>Solo los correos de hoy que siguen en Recibidos. Lo anterior no se toca.</p>{/if}
     <fieldset disabled={confirming}>
       <legend>Qué correos</legend>
       <label><input type="radio" value="all" bind:group={scopeType} /> Todos</label>
@@ -130,12 +133,14 @@
           <input type="number" min="0" step="1" aria-label="Cuántos conservar" bind:value={keep} />
         {/if}
       </div>
-      <div>
-        <label><input type="radio" value="olderThan" bind:group={scopeType} /> Anteriores a una fecha</label>
-        {#if scopeType === "olderThan"}
-          <input type="date" aria-label="Fecha límite" bind:value={before} />
-        {/if}
-      </div>
+      {#if since === null}
+        <div>
+          <label><input type="radio" value="olderThan" bind:group={scopeType} /> Anteriores a una fecha</label>
+          {#if scopeType === "olderThan"}
+            <input type="date" aria-label="Fecha límite" bind:value={before} />
+          {/if}
+        </div>
+      {/if}
       <label><input type="checkbox" bind:checked={includeFlagged} /> Incluir destacados</label>
     </fieldset>
   {/if}

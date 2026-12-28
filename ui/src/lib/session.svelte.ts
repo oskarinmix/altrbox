@@ -1,5 +1,14 @@
 import { getContext, setContext } from "svelte";
-import type { Account, Backend, EngineEvent, GroupBy, SenderGroup } from "./api";
+import type { Account, Backend, EngineEvent, GroupBy, SenderGroup, SenderQuery } from "./api";
+
+/** Una fila de remitentes: un grupo, o una dirección dentro de su dominio. */
+export type SenderEntry = SenderGroup & {
+  /** Clave del dominio que la contiene. */
+  parent?: string;
+};
+
+/** Medianoche local, en segundos. */
+const startOfDay = (): number => new Date().setHours(0, 0, 0, 0) / 1000;
 
 /** Estado que comparten los paneles. Lo demás vive dentro de cada panel. */
 export class Session {
@@ -8,10 +17,13 @@ export class Session {
   accountId = $state<number | null>(null);
   groupBy = $state<GroupBy>("address");
   inboxOnly = $state(false);
+  /** Pestaña «Hoy»: solo lo recibido hoy que sigue en Recibidos. */
+  today = $state(false);
+  private day = $state(startOfDay());
   /** Remitente cuyos correos se ven a la derecha. */
-  focused = $state<SenderGroup | null>(null);
-  /** Remitentes marcados para acciones en bloque. */
-  selected = $state<SenderGroup[]>([]);
+  focused = $state<SenderEntry | null>(null);
+  /** Remitentes marcados para acciones en bloque. Un dominio y sus direcciones nunca van a la vez. */
+  selected = $state<SenderEntry[]>([]);
   /** Sube cada vez que hay que volver a pedir listas. */
   revision = $state(0);
   progress = $state<Record<number, { analyzed: number; total: number; finished: boolean }>>({});
@@ -20,6 +32,38 @@ export class Session {
 
   get accountIds(): number[] | null {
     return this.accountId === null ? null : [this.accountId];
+  }
+
+  /** Correos a los que se limitan las listas y las acciones. */
+  get scope(): Pick<SenderQuery, "accountIds" | "inboxOnly" | "since"> {
+    return {
+      accountIds: this.accountIds,
+      inboxOnly: this.today || this.inboxOnly,
+      since: this.today ? this.day : null,
+    };
+  }
+
+  /** Cómo nombrar esas filas ante el backend. Si se mezclan niveles, por dirección. */
+  sendersOf(entries: SenderEntry[]): { groupBy: GroupBy; keys: string[] } {
+    const nested = entries.filter((entry) => entry.parent !== undefined).length;
+    if (nested > 0 && nested < entries.length)
+      return { groupBy: "address", keys: entries.flatMap((entry) => entry.addresses) };
+    return { groupBy: nested > 0 ? "address" : this.groupBy, keys: entries.map((entry) => entry.key) };
+  }
+
+  showToday(today: boolean): void {
+    if (today === this.today) return;
+    this.day = startOfDay();
+    this.today = today;
+    this.clearSelection();
+  }
+
+  /** Tras medianoche, «Hoy» pasa a ser el día nuevo. */
+  checkDay(): void {
+    const day = startOfDay();
+    if (day === this.day) return;
+    this.day = day;
+    if (this.today) this.clearSelection();
   }
 
   /** Devuelve la función para dejar de escuchar. */

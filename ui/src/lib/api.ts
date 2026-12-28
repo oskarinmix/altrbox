@@ -15,6 +15,8 @@ export interface SenderQuery {
   accountIds: number[] | null;
   groupBy: GroupBy;
   inboxOnly: boolean;
+  /** Solo los recibidos desde esta fecha. */
+  since: number | null;
   search: string | null;
   sort: SenderSort;
   descending: boolean;
@@ -35,6 +37,8 @@ export interface SenderGroup {
   protected: boolean;
   unsubscribeRequestedAt: number | null;
   perAccount: { accountId: number; count: number }[];
+  /** Al agrupar por dominio, sus direcciones si hay más de una, en el orden pedido. */
+  subgroups: SenderGroup[];
 }
 export interface SenderPage {
   groups: SenderGroup[];
@@ -45,8 +49,10 @@ export interface SenderPage {
 export interface MessageQuery {
   accountIds: number[] | null;
   groupBy: GroupBy;
-  key: string;
+  /** `null`: los de todos los remitentes. */
+  key: string | null;
   inboxOnly: boolean;
+  since: number | null;
   offset: number;
   limit: number;
 }
@@ -86,6 +92,7 @@ export type TrashTarget =
 export interface TrashSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
+  since: number | null;
   target: TrashTarget;
 }
 export interface TrashPreview {

@@ -282,8 +282,9 @@ async fn two_accounts_from_scan_to_trash() {
         .list_messages(MessageQuery {
             account_ids: None,
             group_by: GroupBy::Address,
-            key: BANK.into(),
+            key: Some(BANK.into()),
             inbox_only: false,
+            since: None,
             offset: 0,
             limit: 1,
         })

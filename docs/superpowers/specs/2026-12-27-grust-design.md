@@ -76,7 +76,9 @@ Cada etapa termina en una aplicación que se puede usar. Las etapas 2 y 3 tendr�
 - Se puede seleccionar uno o varios remitentes, y dentro de cada uno, correos sueltos.
 - "Todas" une las cuentas. Un remitente presente en varias aparece una vez, con el desglose por cuenta.
 - **[propuesta]** Se agrupa por dirección exacta. La vista por dominio une, por ejemplo, `news@tienda.com` y `ofertas@tienda.com`. Los dominios de correo personal, como `gmail.com`, nunca se unen.
+- Cada dominio con más de una dirección se despliega para verlas como subgrupos (`alertas@tienda.com`, `info@tienda.com`). Se marcan, protegen y borran por separado. Marcar el dominio equivale a marcar todas; quitar una deja las demás.
 - **[propuesta]** Cuenta todo el correo, también el archivado, con un interruptor "Solo recibidos". No incluye spam, papelera, borradores ni enviados.
+- La pestaña "Hoy" muestra lo recibido desde la medianoche local que sigue en Recibidos, leído o no, agrupado igual. Sin remitente elegido, la derecha lista los correos de todos. Sus acciones de papelera llevan ese límite de fecha en la propia selección, que aplica el almacén: nunca alcanzan correos anteriores.
 - La lista aparece y crece mientras se analiza el buzón, empezando por los correos más nuevos.
 
 ### 4.2 Añadir una cuenta
