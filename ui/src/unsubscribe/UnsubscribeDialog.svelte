@@ -4,6 +4,7 @@
   import type { GroupBy, UnsubscribePreview, UnsubscribeResult } from "../lib/api";
   import { errorText } from "../lib/format";
   import { useSession } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
 
   interface Props {
     accountIds: number[] | null;
@@ -27,10 +28,10 @@
   const sections = $derived(
     (
       [
-        ["oneClick", "Grust enviará la petición a:", ""],
-        ["browser", "En tu navegador:", "No se envía nada: podrás abrir cada página."],
-        ["mail", "Solo por correo:", "Grust todavía no envía esta petición."],
-        ["none", "Sin forma de baja:", ""],
+        ["oneClick", t("Grust will send the request to:", "Grust enviará la petición a:"), ""],
+        ["browser", t("In your browser:", "En tu navegador:"), t("Nothing is sent: you can open each page.", "No se envía nada: podrás abrir cada página.")],
+        ["mail", t("By email only:", "Solo por correo:"), t("Grust does not send this request yet.", "Grust todavía no envía esta petición.")],
+        ["none", t("No way to unsubscribe:", "Sin forma de baja:"), ""],
       ] as const
     )
       .map(([type, title, hint]) => ({
@@ -102,7 +103,7 @@
   onMount(() => void load());
 </script>
 
-<Modal title={results ? "Resultado de la baja" : "Darse de baja"} onclose={() => onclose(false)} busy={sending}>
+<Modal title={results ? t("Unsubscribe result", "Resultado de la baja") : t("Unsubscribe", "Darse de baja")} onclose={() => onclose(false)} busy={sending}>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 
   <div aria-live="polite">
@@ -113,27 +114,27 @@
             <strong>{nameOf(accountId, address)}</strong>
             <span class="muted">{address} · {email(accountId)}</span>
             {#if outcome.type === "requested"}
-              <span>Baja solicitada. Depende del remitente que dejen de llegar.</span>
+              <span>{t("Requested. It is up to the sender to stop.", "Baja solicitada. Depende del remitente que dejen de llegar.")}</span>
             {:else if outcome.type === "openBrowser"}
-              <span>Termina la baja en <strong>{outcome.domain}</strong>.</span>
-              <button aria-label="Abrir página de {nameOf(accountId, address)}" onclick={() => open(outcome.url)}>
-                Abrir página
+              <span>{t("Finish unsubscribing at", "Termina la baja en")} <strong>{outcome.domain}</strong>.</span>
+              <button aria-label={t(`Open the page of ${nameOf(accountId, address)}`, `Abrir página de ${nameOf(accountId, address)}`)} onclick={() => open(outcome.url)}>
+                {t("Open page", "Abrir página")}
               </button>
             {:else if outcome.type === "needsMail"}
-              <span>Sin solicitar: se pide escribiendo a {outcome.address}. Grust todavía no lo envía.</span>
+              <span>{t(`Not requested: you must write to ${outcome.address}. Grust does not send it yet.`, `Sin solicitar: se pide escribiendo a ${outcome.address}. Grust todavía no lo envía.`)}</span>
             {:else}
-              <span class="error">No se pudo solicitar. {errorText(outcome)}</span>
+              <span class="error">{t("The request failed.", "No se pudo solicitar.")} {errorText(outcome)}</span>
             {/if}
           </li>
         {/each}
       </ul>
-      <p class="muted">Si mandas lo antiguo a la papelera, antes verás qué correos son.</p>
+      <p class="muted">{t("If you move old emails to trash, you will see which ones first.", "Si mandas lo antiguo a la papelera, antes verás qué correos son.")}</p>
     {:else if sending}
-      <p>Pidiendo la baja…</p>
+      <p>{t("Sending the request…", "Pidiendo la baja…")}</p>
     {:else if !preview}
-      {#if !failure}<p class="muted">Buscando cómo darse de baja…</p>{/if}
+      {#if !failure}<p class="muted">{t("Looking for ways to unsubscribe…", "Buscando cómo darse de baja…")}</p>{/if}
     {:else if nobody}
-      <p>Ninguno de estos remitentes ofrece baja.</p>
+      <p>{t("None of these senders lets you unsubscribe.", "Ninguno de estos remitentes ofrece baja.")}</p>
     {:else}
       {#each sections as section (section.type)}
         <section aria-label={section.title}>
@@ -154,15 +155,15 @@
   </div>
 
   <div class="buttons">
-    {#if !results && !preview && failure}<button onclick={retry}>Reintentar</button>{/if}
+    {#if !results && !preview && failure}<button onclick={retry}>{t("Retry", "Reintentar")}</button>{/if}
     <button data-focus bind:this={dismiss} disabled={sending} onclick={() => onclose(false)}>
-      {results || nobody ? "Cerrar" : "Cancelar"}
+      {results || nobody ? t("Close", "Cerrar") : t("Cancel", "Cancelar")}
     </button>
     {#if results}
-      <button class="primary" onclick={() => onclose(true)}>{today ? "Mandar también lo de hoy a la papelera" : "Mandar también lo antiguo a la papelera"}</button>
+      <button class="primary" onclick={() => onclose(true)}>{today ? t("Also move today's emails to trash", "Mandar también lo de hoy a la papelera") : t("Also move old emails to trash", "Mandar también lo antiguo a la papelera")}</button>
     {:else if count("oneClick") + count("browser") > 0}
       <button class="primary" disabled={sending} onclick={confirm}>
-        {count("oneClick") > 0 ? "Pedir la baja" : "Continuar"}
+        {count("oneClick") > 0 ? t("Unsubscribe", "Pedir la baja") : t("Continue", "Continuar")}
       </button>
     {/if}
   </div>

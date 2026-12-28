@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import type { Account, AppError, Backend, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
   import { errorText, formatCount, formatSize } from "../lib/format";
+  import { t } from "../lib/locale.svelte";
 
   type Target =
     | Pick<Extract<TrashTarget, { type: "senders" }>, "type" | "groupBy" | "keys">
@@ -59,7 +60,7 @@
       .map((s) => ({ ...s, count: s.count - (accept ? 0 : s.transactional) }))
       .filter((s) => s.count > 0);
     return [...new Set(senders.map((s) => s.accountId))].map((id) => ({
-      email: accounts.find((a) => a.id === id)?.email ?? `Cuenta ${id}`,
+      email: accounts.find((a) => a.id === id)?.email ?? `${t("Account", "Cuenta")} ${id}`,
       senders: senders.filter((s) => s.accountId === id),
     }));
   });
@@ -95,7 +96,7 @@
       return;
     } catch (error) {
       if ((error as Partial<AppError>).code === "preview_expired") {
-        notice = "La vista previa caducó. Revisa la nueva antes de confirmar.";
+        notice = t("The preview expired. Check the new one before confirming.", "La vista previa caducó. Revisa la nueva antes de confirmar.");
         void request(selection);
       } else notice = errorText(error);
     }
@@ -118,51 +119,55 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="trash-title" oncancel={dismiss} onclose={() => dismiss()}>
-  <h2 id="trash-title">Mandar a la papelera</h2>
-  <p class="muted">Gmail conserva la papelera 30 días.</p>
+  <h2 id="trash-title">{t("Move to trash", "Mandar a la papelera")}</h2>
+  <p class="muted">{t("Gmail keeps trash for 30 days.", "Gmail conserva la papelera 30 días.")}</p>
 
   {#if target.type === "senders"}
-    {#if since !== null}<p>Solo los correos de hoy que siguen en Recibidos. Lo anterior no se toca.</p>{/if}
-    {#if search}<p>Solo los que contienen «{search}». El resto del grupo no se toca.</p>{/if}
+    {#if since !== null}<p>{t("Only today's emails that are still in your inbox. Older mail is not touched.", "Solo los correos de hoy que siguen en Recibidos. Lo anterior no se toca.")}</p>{/if}
+    {#if search}<p>{t(`Only those containing “${search}”. The rest of the group is not touched.`, `Solo los que contienen «${search}». El resto del grupo no se toca.`)}</p>{/if}
     <fieldset disabled={confirming}>
-      <legend>Qué correos</legend>
-      <label><input type="radio" value="all" bind:group={scopeType} /> Todos</label>
+      <legend>{t("Which emails", "Qué correos")}</legend>
+      <label><input type="radio" value="all" bind:group={scopeType} /> {t("All", "Todos")}</label>
       <div>
         <label>
           <input type="radio" value="keepLatest" bind:group={scopeType} />
-          Todos menos los más recientes de cada {target.groupBy === "domain" ? "dominio" : "remitente"}
+          {target.groupBy === "domain"
+            ? t("All except the most recent of each domain", "Todos menos los más recientes de cada dominio")
+            : t("All except the most recent of each sender", "Todos menos los más recientes de cada remitente")}
         </label>
         {#if scopeType === "keepLatest"}
-          <input type="number" min="0" step="1" aria-label="Cuántos conservar" bind:value={keep} />
+          <input type="number" min="0" step="1" aria-label={t("How many to keep", "Cuántos conservar")} bind:value={keep} />
         {/if}
       </div>
       {#if since === null}
         <div>
-          <label><input type="radio" value="olderThan" bind:group={scopeType} /> Anteriores a una fecha</label>
+          <label><input type="radio" value="olderThan" bind:group={scopeType} /> {t("Older than a date", "Anteriores a una fecha")}</label>
           {#if scopeType === "olderThan"}
-            <input type="date" aria-label="Fecha límite" bind:value={before} />
+            <input type="date" aria-label={t("Cutoff date", "Fecha límite")} bind:value={before} />
           {/if}
         </div>
       {/if}
-      <label><input type="checkbox" bind:checked={includeFlagged} /> Incluir destacados</label>
+      <label><input type="checkbox" bind:checked={includeFlagged} /> {t("Include starred", "Incluir destacados")}</label>
     </fieldset>
   {/if}
 
   <div aria-live="polite">
     {#if notice}<p class="error">{notice}</p>{/if}
     {#if preview}
-      <p><strong class="num">Total: {plural(total, "correo", "correos")}</strong> · <span class="num">{formatSize(size)}</span></p>
+      <p><strong class="num">Total: {plural(total, t("email", "correo"), t("emails", "correos"))}</strong> · <span class="num">{formatSize(size)}</span></p>
       <p class="muted">
-        Se excluyen {plural(preview.skippedFlagged, "destacado", "destacados")} y
-        {formatCount(preview.skippedProtected)} de remitentes protegidos.
+        {t(
+          `Excluded: ${formatCount(preview.skippedFlagged)} starred and ${formatCount(preview.skippedProtected)} from protected senders.`,
+          `Se excluyen ${plural(preview.skippedFlagged, "destacado", "destacados")} y ${formatCount(preview.skippedProtected)} de remitentes protegidos.`,
+        )}
       </p>
     {:else if failure}
       <p class="error">{failure}</p>
-      <button onclick={() => request(selection)}>Reintentar</button>
+      <button onclick={() => request(selection)}>{t("Retry", "Reintentar")}</button>
     {:else if selection}
-      <p class="muted">Calculando…</p>
+      <p class="muted">{t("Calculating…", "Calculando…")}</p>
     {:else}
-      <p class="muted">{scopeType === "olderThan" ? "Elige una fecha." : "Escribe cuántos conservar."}</p>
+      <p class="muted">{scopeType === "olderThan" ? t("Choose a date.", "Elige una fecha.") : t("Enter how many to keep.", "Escribe cuántos conservar.")}</p>
     {/if}
   </div>
 
@@ -175,7 +180,7 @@
             <li>
               <span>
                 {sender.name ?? ""}
-                {sender.address ? `<${sender.address}>` : "Remitente desconocido"}
+                {sender.address ? `<${sender.address}>` : t("Unknown sender", "Remitente desconocido")}
               </span>
               <span class="num">{formatCount(sender.count)}</span>
             </li>
@@ -186,15 +191,18 @@
     {#if preview.transactional > 0}
       <label class="warning">
         <input type="checkbox" bind:checked={accept} disabled={confirming} />
-        ⚠ Incluir también {plural(preview.transactional, "correo que parece", "correos que parecen")} recibos, pedidos o códigos. Si no marcas esta casilla, se conservan.
+        ⚠ {t(
+          `Also include ${plural(preview.transactional, "email that looks", "emails that look")} like receipts, orders or codes. They are kept unless you tick this box.`,
+          `Incluir también ${plural(preview.transactional, "correo que parece", "correos que parecen")} recibos, pedidos o códigos. Si no marcas esta casilla, se conservan.`,
+        )}
       </label>
     {/if}
   {/if}
 
   <div class="actions">
-    <button bind:this={cancel} disabled={confirming} onclick={() => dismiss()}>Cancelar</button>
+    <button bind:this={cancel} disabled={confirming} onclick={() => dismiss()}>{t("Cancel", "Cancelar")}</button>
     <button class="danger" disabled={!allowed} onclick={confirm}>
-      {preview ? `Mandar ${formatCount(total)} a la papelera` : "Mandar a la papelera"}
+      {preview ? t(`Move ${formatCount(total)} to trash`, `Mandar ${formatCount(total)} a la papelera`) : t("Move to trash", "Mandar a la papelera")}
     </button>
   </div>
 </dialog>

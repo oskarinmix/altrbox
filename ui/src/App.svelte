@@ -5,6 +5,7 @@
   import type { Backend } from "./lib/api";
   import { errorText } from "./lib/format";
   import { provideSession, Session } from "./lib/session.svelte";
+  import { t } from "./lib/locale.svelte";
   import MessagesPanel from "./messages/MessagesPanel.svelte";
   import OperationsBar from "./operations/OperationsBar.svelte";
   import SendersPanel from "./senders/SendersPanel.svelte";
@@ -45,8 +46,8 @@
 {:else if ready}
   <div class="layout">
     <header><TopBar /></header>
-    <section aria-label="Remitentes"><SendersPanel /></section>
-    <section aria-label="Correos"><MessagesPanel /></section>
+    <section aria-label={t("Senders", "Remitentes")}><SendersPanel /></section>
+    <section aria-label={t("Emails", "Correos")}><MessagesPanel /></section>
     <footer><OperationsBar /></footer>
   </div>
 {/if}

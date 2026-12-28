@@ -3,6 +3,7 @@
   import { formatCount, formatDate, formatSize } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import type { SenderEntry } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
 
   interface Props {
     group: SenderEntry;
@@ -32,13 +33,13 @@
   /** Dirección dentro de su dominio: lo que la distingue es la dirección, no el nombre. */
   const child = $derived(group.parent !== undefined);
   const title = $derived(
-    group.key === "" ? "Remitente desconocido" : isDomain || child ? group.key : (group.name ?? group.key),
+    group.key === "" ? t("Unknown sender", "Remitente desconocido") : isDomain || child ? group.key : (group.name ?? group.key),
   );
   const address = $derived(
     child ? (group.name ?? "")
     : !isDomain ? group.key
     : group.addresses.length === 1 ? group.addresses[0]!
-    : `${formatCount(group.addresses.length)} direcciones`,
+    : `${formatCount(group.addresses.length)} ${t("addresses", "direcciones")}`,
   );
   const label = $derived(address ? `${title} ${address}` : title);
   /** Tono estable por remitente, para reconocerlo de un vistazo. */
@@ -49,37 +50,37 @@
 <li class={{ checked: mark === "all", focused, child }} style:top="{top}px" aria-posinset={index + 1} aria-setsize={total}>
   {#if group.subgroups.length > 0}
     <button type="button" class={["expand", { unfolded: expanded }]} onclick={onexpand} aria-expanded={expanded}
-      aria-label="Direcciones de {title}" title={expanded ? "Ocultar direcciones" : "Mostrar direcciones"}
+      aria-label={t(`Addresses of ${title}`, `Direcciones de ${title}`)} title={expanded ? t("Hide addresses", "Ocultar direcciones") : t("Show addresses", "Mostrar direcciones")}
     ><Icon name="chevron" /></button>
   {:else if groupBy === "domain"}
     <span class="expand"></span>
   {/if}
-  <input type="checkbox" checked={mark === "all"} indeterminate={mark === "some"} onchange={onmark} aria-label="Marcar {label}" />
+  <input type="checkbox" checked={mark === "all"} indeterminate={mark === "some"} onchange={onmark} aria-label={t(`Select ${label}`, `Marcar ${label}`)} />
   <span class="avatar" aria-hidden="true" style:--hue={hue}>{initial}</span>
   <button
     type="button" class="open" data-index={index} onclick={onopen} onkeydown={onnavigate}
-    aria-current={focused ? "true" : undefined} aria-label="Ver correos de {label}"
+    aria-current={focused ? "true" : undefined} aria-label={t(`Show emails from ${label}`, `Ver correos de ${label}`)}
     aria-describedby="sender-{index}"
   >
     <span class="who" id="sender-{index}">
       <span class="line">
         <span class="name">{title}</span>
         {#if group.transactional}
-          <span class="warning" role="img" title="Parecen recibos, pedidos o códigos"
-            aria-label="Aviso: parecen recibos, pedidos o códigos"><Icon name="warning" size={14} /></span>
+          <span class="warning" role="img" title={t("They look like receipts, orders or codes", "Parecen recibos, pedidos o códigos")}
+            aria-label={t("Warning: they look like receipts, orders or codes", "Aviso: parecen recibos, pedidos o códigos")}><Icon name="warning" size={14} /></span>
         {/if}
       </span>
       <span class="line muted small">
         <span class="address">{address}</span>
-        {#if group.canUnsubscribe}<span class="badge">baja</span>{/if}
+        {#if group.canUnsubscribe}<span class="badge" title={t("You can unsubscribe", "Permite darse de baja")}>{t("unsub", "baja")}</span>{/if}
         {#if group.unsubscribeRequestedAt !== null}
-          <span class="badge">baja solicitada {formatDate(group.unsubscribeRequestedAt)}</span>
+          <span class="badge">{t("unsubscribed", "baja solicitada")} {formatDate(group.unsubscribeRequestedAt)}</span>
         {/if}
       </span>
     </span>
     <span class="figures num">
       <strong>{formatCount(group.count)}</strong>
-      <span class="small">{group.unread > 0 ? `${formatCount(group.unread)} sin leer` : ""}</span>
+      <span class="small">{group.unread > 0 ? `${formatCount(group.unread)} ${t("unread", "sin leer")}` : ""}</span>
     </span>
     <span class="figures num">
       <span>{formatSize(group.sizeBytes)}</span>
@@ -88,13 +89,13 @@
   </button>
   <button
     type="button" class={["mark", { off: !group.pinned }]} onclick={onpin}
-    title={group.pinned ? "Fijado arriba. Pulsa para soltarlo" : "Fijar arriba"}
-    aria-label="{group.pinned ? 'Dejar de fijar' : 'Fijar'} {label}"
+    title={group.pinned ? t("Pinned to the top. Click to unpin", "Fijado arriba. Pulsa para soltarlo") : t("Pin to the top", "Fijar arriba")}
+    aria-label="{group.pinned ? t('Unpin', 'Dejar de fijar') : t('Pin', 'Fijar')} {label}"
   ><Icon name="pin" filled={group.pinned} /></button>
   <button
     type="button" class={["mark", { off: !group.protected }]} onclick={onprotect}
-    title={group.protected ? "Protegido: ninguna acción en bloque lo afecta" : "Proteger"}
-    aria-label="{group.protected ? 'Dejar de proteger' : 'Proteger'} {label}"
+    title={group.protected ? t("Protected: bulk actions do not affect it", "Protegido: ninguna acción en bloque lo afecta") : t("Protect", "Proteger")}
+    aria-label="{group.protected ? t('Unprotect', 'Dejar de proteger') : t('Protect', 'Proteger')} {label}"
   ><Icon name={group.protected ? "lock" : "unlock"} /></button>
 </li>
 

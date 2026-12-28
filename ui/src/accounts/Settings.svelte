@@ -4,7 +4,9 @@
   import { errorText } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
   import AccountForm from "./AccountForm.svelte";
+  import LanguageSelect from "./LanguageSelect.svelte";
   import Modal from "./Modal.svelte";
 
   interface Props {
@@ -24,7 +26,12 @@
   let failure = $state<string | null>(null);
   let content = $state<HTMLDivElement>();
 
-  const TITLES = { list: "Ajustes", add: "Añadir cuenta", reconnect: "Reconectar cuenta", remove: "Quitar cuenta" };
+  const titles = $derived({
+    list: t("Settings", "Ajustes"),
+    add: t("Add account", "Añadir cuenta"),
+    reconnect: t("Reconnect account", "Reconectar cuenta"),
+    remove: t("Remove account", "Quitar cuenta"),
+  });
 
   async function show(next: View) {
     view = next;
@@ -53,7 +60,7 @@
   }
 </script>
 
-<Modal title={TITLES[view.type]} {onclose} {busy}>
+<Modal title={titles[view.type]} {onclose} {busy}>
   <div bind:this={content}>
     {#if view.type === "add"}
       <AccountForm bind:busy ondone={list} oncancel={list} />
@@ -61,54 +68,57 @@
       <AccountForm account={view.account} bind:busy ondone={list} oncancel={list} />
     {:else if removing}
       <p>
-        Se borran de este equipo la contraseña y los datos de <strong>{removing.email}</strong>.
-        <strong>En Gmail no se toca nada</strong>: tus correos siguen ahí.
+        {t("This computer will forget the password and data of", "Se borran de este equipo la contraseña y los datos de")}
+        <strong>{removing.email}</strong>.
+        <strong>{t("Nothing changes in Gmail", "En Gmail no se toca nada")}</strong>{t(": your mail stays there.", ": tus correos siguen ahí.")}
       </p>
       {#if failure}<p class="error" role="alert">{failure}</p>{/if}
       <div class="buttons">
-        <button data-focus onclick={list} disabled={busy}>Cancelar</button>
-        <button class="danger" onclick={() => remove(removing)} disabled={busy}>Quitar de Grust</button>
+        <button data-focus onclick={list} disabled={busy}>{t("Cancel", "Cancelar")}</button>
+        <button class="danger" onclick={() => remove(removing)} disabled={busy}>{t("Remove from Grust", "Quitar de Grust")}</button>
       </div>
     {:else}
-      <h3>Cuentas</h3>
-      <ul aria-label="Cuentas">
+      <h3>{t("Accounts", "Cuentas")}</h3>
+      <ul aria-label={t("Accounts", "Cuentas")}>
         {#each session.accounts as account (account.id)}
           <li>
             <Icon name="mail" size={20} />
             <span class="who">
               <span class="email">{account.email}</span>
               {#if account.status === "ok"}
-                <span class="muted small">Conectada</span>
+                <span class="muted small">{t("Connected", "Conectada")}</span>
               {:else}
-                <span class="warning small">Gmail ya no acepta su contraseña</span>
+                <span class="warning small">{t("Gmail no longer accepts its password", "Gmail ya no acepta su contraseña")}</span>
               {/if}
             </span>
             {#if account.status !== "ok"}
-              <button onclick={() => show({ type: "reconnect", account })} aria-label="Reconectar {account.email}">
-                Reconectar
+              <button onclick={() => show({ type: "reconnect", account })} aria-label={t(`Reconnect ${account.email}`, `Reconectar ${account.email}`)}>
+                {t("Reconnect", "Reconectar")}
               </button>
             {/if}
             <button
               class="icon" onclick={() => show({ type: "remove", account })}
-              title="Quitar cuenta" aria-label="Quitar {account.email}"
+              title={t("Remove account", "Quitar cuenta")} aria-label={t(`Remove ${account.email}`, `Quitar ${account.email}`)}
             ><Icon name="trash" /></button>
           </li>
         {/each}
       </ul>
-      <button onclick={() => show({ type: "add" })}><Icon name="plus" /> Añadir cuenta</button>
+      <button onclick={() => show({ type: "add" })}><Icon name="plus" /> {t("Add account", "Añadir cuenta")}</button>
 
+      <h3>{t("Display", "Vista")}</h3>
+      <LanguageSelect />
       {#if session.accounts.length > 1}
         <label class="filter">
-          Ver el correo de
+          {t("Show mail from", "Ver el correo de")}
           <select bind:value={session.accountId} onchange={() => session.clearSelection()}>
-            <option value={null}>Todas las cuentas</option>
+            <option value={null}>{t("All accounts", "Todas las cuentas")}</option>
             {#each session.accounts as account (account.id)}
               <option value={account.id}>{account.email}</option>
             {/each}
           </select>
         </label>
       {/if}
-      <div class="buttons"><button class="primary" data-focus onclick={onclose}>Listo</button></div>
+      <div class="buttons"><button class="primary" data-focus onclick={onclose}>{t("Done", "Listo")}</button></div>
     {/if}
   </div>
 </Modal>
@@ -120,6 +130,7 @@
   .who { display: flex; flex-direction: column; flex: 1; min-width: 0; }
   .email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { font-size: 12px; }
-  .filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+  .filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  ul + :global(button) { margin-bottom: 16px; }
   .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>

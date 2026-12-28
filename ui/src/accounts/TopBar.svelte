@@ -3,6 +3,7 @@
   import { errorText, formatTime } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
   import Settings from "./Settings.svelte";
 
   /** Una sincronización sin novedades puede durar un instante: que se note que se hizo. */
@@ -55,34 +56,34 @@
 </script>
 
 <div class="bar">
-  <nav aria-label="Vista">
+  <nav aria-label={t("View", "Vista")}>
     <button aria-current={session.today ? undefined : "page"} onclick={() => session.showToday(false)}>
-      <Icon name="mail" /> Todo el correo
+      <Icon name="mail" /> {t("All mail", "Todo el correo")}
     </button>
     <button aria-current={session.today ? "page" : undefined} onclick={() => session.showToday(true)}>
-      <Icon name="calendar" /> Hoy
+      <Icon name="calendar" /> {t("Today", "Hoy")}
     </button>
   </nav>
 
   {#if only && session.accounts.length > 1}
-    <button class="chip" onclick={seeAll} title="Ver todas las cuentas" aria-label="Solo {only.email}. Ver todas las cuentas">
+    <button class="chip" onclick={seeAll} title={t("Show all accounts", "Ver todas las cuentas")} aria-label={t(`Only ${only.email}. Show all accounts`, `Solo ${only.email}. Ver todas las cuentas`)}>
       {only.email} <Icon name="close" size={14} />
     </button>
   {/if}
 
   <span class="end">
     {#if scanning.length > 0}
-      <span class="num muted">{percent === null ? "Analizando…" : `Analizando ${percent} %`}</span>
-      <progress max="100" value={percent} aria-label="Análisis del buzón"></progress>
+      <span class="num muted">{percent === null ? t("Scanning…", "Analizando…") : t(`Scanning ${percent}%`, `Analizando ${percent} %`)}</span>
+      <progress max="100" value={percent} aria-label={t("Mailbox scan", "Análisis del buzón")}></progress>
     {:else if !busy && (failure || problem)}
       <span class="error" role="alert">{failure ?? problem}</span>
     {:else if !busy && updated > 0}
-      <span class="muted num">Actualizado {formatTime(updated)}</span>
+      <span class="muted num">{t("Updated", "Actualizado")} {formatTime(updated)}</span>
     {/if}
     <button class={["sync", { busy }]} onclick={sync} disabled={busy} aria-busy={busy}>
-      <Icon name="refresh" /> {busy ? "Actualizando…" : "Actualizar"}
+      <Icon name="refresh" /> {busy ? t("Refreshing…", "Actualizando…") : t("Refresh", "Actualizar")}
     </button>
-    <button class="icon" onclick={() => (settings = { reconnect: null })} title="Ajustes" aria-label="Ajustes">
+    <button class="icon" onclick={() => (settings = { reconnect: null })} title={t("Settings", "Ajustes")} aria-label={t("Settings", "Ajustes")}>
       <Icon name="settings" size={18} />
     </button>
   </span>
@@ -91,8 +92,8 @@
 <div aria-live="polite">
   {#each broken as account (account.id)}
     <p class="note">
-      <span class="warning">Gmail ya no acepta la contraseña de {account.email}. Lo guardado sigue visible.</span>
-      <button onclick={() => (settings = { reconnect: account })}>Reconectar {account.email}</button>
+      <span class="warning">{t(`Gmail no longer accepts the password of ${account.email}. Saved mail is still visible.`, `Gmail ya no acepta la contraseña de ${account.email}. Lo guardado sigue visible.`)}</span>
+      <button onclick={() => (settings = { reconnect: account })}>{t(`Reconnect ${account.email}`, `Reconectar ${account.email}`)}</button>
     </p>
   {/each}
 </div>

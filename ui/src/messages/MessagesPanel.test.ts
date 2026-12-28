@@ -269,3 +269,48 @@ test("al cambiar de remitente se quita el filtro", async () => {
   expect(finder()).toHaveValue("");
   expect(lists(backend).at(-1)).toMatchObject({ key: NEWS, search: null });
 });
+
+test("marca todo el grupo, también lo no cargado, menos los destacados", async () => {
+  const { backend, session, user } = await setup();
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  const mine = sampleMessages().filter((m) => m.address === SHOP);
+  const plain = mine.filter((m) => !m.flagged).map((m) => m.id);
+  expect(plain.length).toBeLessThan(mine.length);
+
+  await user.click(screen.getByRole("button", { name: "Marcar todos" }));
+  const send = await screen.findByRole("button", { name: `Mandar ${plain.length} a la papelera` });
+  expect(rows()).toHaveLength(100);
+  expect(screen.getByRole("note")).toHaveTextContent(`${mine.length - plain.length} destacado`);
+
+  // Al refrescarse la lista, lo marcado sin cargar sigue marcado.
+  const before = lists(backend).length;
+  session.revision++;
+  await waitFor(() => expect(lists(backend).length).toBeGreaterThan(before + 1));
+  await user.click(send);
+  await screen.findByRole("dialog");
+  const { target } = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(target.type === "messages" && [...target.ids].sort()).toEqual([...plain].sort());
+});
+
+test("con filtro marca solo lo encontrado, y se puede desmarcar", async () => {
+  const { user } = await setup();
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  await user.type(screen.getByRole("searchbox"), "invierno");
+  const found = sampleMessages().filter((m) => m.address === SHOP && /invierno/i.test(m.subject) && !m.flagged);
+  await user.click(await screen.findByRole("button", { name: "Marcar todo lo encontrado" }));
+  await screen.findByRole("button", { name: `Mandar ${found.length} a la papelera` });
+  await user.click(screen.getByRole("button", { name: "Desmarcar" }));
+  expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+});
+
+test("en «Hoy», sin grupo elegido, lo encontrado se puede marcar y mandar", async () => {
+  const { session, user } = await setup(null);
+  session.showToday(true);
+  const list = await screen.findByRole("list", { name: "Correos de hoy" });
+  await waitFor(() => expect(within(list).getAllByRole("listitem").length).toBeGreaterThan(0));
+  const word = within(list).getAllByRole("listitem")[0]!.querySelector(".subject")!.textContent!;
+  await user.type(screen.getByRole("searchbox"), word);
+  await user.click(await screen.findByRole("button", { name: "Marcar todo lo encontrado" }));
+  expect(await screen.findByRole("button", { name: /^Mandar \d+ a la papelera$/ })).toBeEnabled();
+});

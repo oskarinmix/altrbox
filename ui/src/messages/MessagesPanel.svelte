@@ -5,6 +5,7 @@
   import { errorText, formatCount, formatDate, formatTime } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
   import UnsubscribeDialog from "../unsubscribe/UnsubscribeDialog.svelte";
   import Reader from "./Reader.svelte";
   import TrashDialog from "./TrashDialog.svelte";
@@ -20,6 +21,9 @@
   let term = $state("");
   let search = $state("");
   const checked = new SvelteSet<number>();
+  /** Destacados que «Marcar todos» dejó sin marcar. */
+  let starred = $state(0);
+  let marking = $state(false);
   let reading = $state.raw<MessageRow | null>(null);
   let scroller = $state<HTMLDivElement>();
   let latest = 0;
@@ -54,12 +58,15 @@
 
   /** Un dominio con varias direcciones, o una de ellas, no se distingue por el nombre. */
   const nameOf = (entry: SenderEntry) =>
-    (entry.parent === undefined && entry.subgroups.length === 0 && entry.name) || entry.key || "Remitente desconocido";
+    (entry.parent === undefined && entry.subgroups.length === 0 && entry.name) || entry.key || t("Unknown sender", "Remitente desconocido");
+  const emails = (n: number) => `${formatCount(n)} ${n === 1 ? t("email", "correo") : t("emails", "correos")}`;
   const title = $derived.by(() => {
     if (session.selected.length > 0 && !filtering)
-      return `${formatCount(chosen.length)} ${chosen.length === 1 ? "remitente" : "remitentes"} · ${formatCount(chosenCount)} correos`;
-    return session.focused ? nameOf(session.focused) : "Hoy";
+      return `${formatCount(chosen.length)} ${chosen.length === 1 ? t("sender", "remitente") : t("senders", "remitentes")} · ${emails(chosenCount)}`;
+    return session.focused ? nameOf(session.focused) : t("Today", "Hoy");
   });
+
+  const subject = (row: MessageRow) => row.subject || t("(no subject)", "(sin asunto)");
 
   const query = (offset: number) => ({
     ...session.scope, ...source!, search: search || null, offset, limit: PAGE,
@@ -68,6 +75,44 @@
     const ids = new Set(current.map((row) => row.id));
     return [...current, ...next.filter((row) => !ids.has(row.id))];
   };
+
+  /** La lista entera, también lo que aún no se ha cargado en pantalla. */
+  async function everything(): Promise<MessageRow[]> {
+    let all: MessageRow[] = [];
+    let offset = 0;
+    let count = 0;
+    do {
+      const page = await session.backend.listMessages({ ...query(offset), limit: 100_000 });
+      all = merge(all, page.messages);
+      offset += page.messages.length;
+      count = page.total;
+      if (page.messages.length === 0) break;
+    } while (offset < count);
+    return all;
+  }
+
+  /** Los destacados no: lo marcado uno a uno se manda aunque esté destacado. */
+  async function markAll() {
+    const [list, text] = [view, search];
+    marking = true;
+    failure = null;
+    try {
+      const all = rows.length < total ? await everything() : rows;
+      if (list !== view || text !== search) return;
+      const plain = all.filter((row) => !row.flagged);
+      for (const row of plain) checked.add(row.id);
+      starred = all.filter((row) => row.flagged && !checked.has(row.id)).length;
+    } catch (error) {
+      if (list === view && text === search) failure = errorText(error);
+    } finally {
+      marking = false;
+    }
+  }
+
+  function unmark() {
+    checked.clear();
+    starred = 0;
+  }
 
   /** Vuelve a pedir las páginas que ya estaban cargadas. */
   async function reload() {
@@ -93,7 +138,12 @@
       } while (offset < Math.min(wanted, count));
       rows = next;
       total = count;
-      const present = new Set(next.map((row) => row.id));
+      let present = new Set(next.map((row) => row.id));
+      // Puede haber marcados más allá de lo cargado.
+      if (next.length < count && [...checked].some((id) => !present.has(id))) {
+        present = new Set((await everything()).map((row) => row.id));
+        if (mine !== latest) return;
+      }
       for (const id of checked) if (!present.has(id)) checked.delete(id);
     } catch (error) {
       if (mine !== latest) return;
@@ -132,7 +182,7 @@
         if (moved) term = search = filtered = "";
         rows = [];
         total = 0;
-        checked.clear();
+        unmark();
         reading = null;
         if (scroller) scroller.scrollTop = 0;
       }
@@ -176,7 +226,7 @@
       return;
     }
     if (!filtering) session.selected = [];
-    checked.clear();
+    unmark();
   }
 
   function unsubscribeClosed(alsoTrash: boolean) {
@@ -196,7 +246,7 @@
 {#if chosen.length === 0 && !session.today}
   <div class="empty muted">
     <Icon name="mail" size={40} />
-    <p>Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.</p>
+    <p>{t("Choose a sender to see their emails, or select several to act on all of them at once.", "Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.")}</p>
   </div>
 {:else}
   <div class="panel">
@@ -205,33 +255,44 @@
         <h2>{title}</h2>
         {#if filtering}
           <p class="muted num" role="status">
-            {#if !settling}{formatCount(total)} {total === 1 ? "encontrado" : "encontrados"}{:else}Buscando…{/if}
+            {#if !settling}{formatCount(total)} {total === 1 ? t("found", "encontrado") : t("found", "encontrados")}{:else}{t("Searching…", "Buscando…")}{/if}
           </p>
         {:else if chosen.length === 0}
-          <p class="muted num">{formatCount(total)} {total === 1 ? "correo" : "correos"} en Recibidos</p>
+          <p class="muted num">{emails(total)} {t("in your inbox", "en Recibidos")}</p>
         {:else if session.selected.length === 0}
-          <p class="muted num">{formatCount(chosenCount)} correos</p>
+          <p class="muted num">{emails(chosenCount)}</p>
         {:else if session.focused}
-          <p class="muted">En la lista: {nameOf(session.focused)}</p>
+          <p class="muted">{t("In the list:", "En la lista:")} {nameOf(session.focused)}</p>
         {/if}
       </div>
       <div class="actions">
         {#if session.today && session.focused}
-          <button onclick={() => (session.focused = null)}><Icon name="calendar" /> Ver todo lo de hoy</button>
+          <button onclick={() => (session.focused = null)}><Icon name="calendar" /> {t("Show all of today", "Ver todo lo de hoy")}</button>
         {/if}
         <button class="danger" onclick={openTrash} disabled={!reading && checked.size === 0 && (chosen.length === 0 || settling || (filtering && total === 0))}>
           <Icon name="trash" />
-          {reading ? "Mandar este a la papelera" : checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : filtering ? "Mandar lo encontrado a la papelera" : "A la papelera"}
+          {reading ? t("Move this one to trash", "Mandar este a la papelera") : checked.size > 0 ? t(`Move ${formatCount(checked.size)} to trash`, `Mandar ${formatCount(checked.size)} a la papelera`) : filtering ? t("Move matches to trash", "Mandar lo encontrado a la papelera") : t("Move to trash", "A la papelera")}
         </button>
         {#if unsubscribable.length > 0}
-          <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> Darse de baja</button>
+          <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> {t("Unsubscribe", "Darse de baja")}</button>
         {/if}
       </div>
       {#if source && !reading}
-        <span class="search">
-          <Icon name="search" />
-          <input type="search" bind:value={term} placeholder="Buscar por asunto o remitente" aria-label="Buscar en estos correos" />
-        </span>
+        <div class="find">
+          <span class="search">
+            <Icon name="search" />
+            <input type="search" bind:value={term} placeholder={t("Search by subject or sender", "Buscar por asunto o remitente")} aria-label={t("Search these emails", "Buscar en estos correos")} />
+          </span>
+          <button onclick={markAll} disabled={marking || settling || total === 0}>
+            <Icon name="check" /> {filtering ? t("Select all matches", "Marcar todo lo encontrado") : t("Select all", "Marcar todos")}
+          </button>
+          {#if checked.size > 0}
+            <button onclick={unmark}><Icon name="close" /> {t("Unselect", "Desmarcar")}</button>
+          {/if}
+          {#if starred > 0}
+            <span class="muted num" role="note">{t(`${formatCount(starred)} starred left out`, `${formatCount(starred)} ${starred === 1 ? "destacado" : "destacados"} sin marcar`)}</span>
+          {/if}
+        </div>
       {/if}
     </header>
 
@@ -239,22 +300,22 @@
       <!-- La lista sigue montada bajo el lector para no perder la posición. -->
       <div class="scroller" bind:this={scroller} {onscroll} inert={reading !== null}>
         {#if !source}
-          <p class="state muted">Pulsa un remitente para ver sus correos.</p>
+          <p class="state muted">{t("Click a sender to see their emails.", "Pulsa un remitente para ver sus correos.")}</p>
         {:else}
-          <ul aria-label={everyone ? "Correos de hoy" : "Correos del remitente"}>
+          <ul aria-label={everyone ? t("Today's emails", "Correos de hoy") : t("Emails from this sender", "Correos del remitente")}>
             {#each rows as row (row.id)}
               <li class={{ selected: checked.has(row.id) }}>
                 <input
                   type="checkbox"
-                  aria-label={`Marcar «${row.subject || "(sin asunto)"}»`}
+                  aria-label={t(`Select “${subject(row)}”`, `Marcar «${subject(row)}»`)}
                   checked={checked.has(row.id)}
                   onchange={(event) => (event.currentTarget.checked ? checked.add(row.id) : checked.delete(row.id))}
                 />
                 <button data-id={row.id} onclick={() => (reading = row)}>
-                  {#if everyone}<span class="from">{row.name || row.address || "Remitente desconocido"}</span>{/if}
-                  <span class={["subject", { unread: !row.seen }]}>{row.subject || "(sin asunto)"}</span>
-                  {#if row.transactional}<span class="warning" role="img" aria-label="Parece un recibo, pedido o código" title="Parece un recibo, pedido o código"><Icon name="warning" size={14} /></span>{/if}
-                  {#if row.flagged}<span class="warning" role="img" aria-label="Destacado" title="Destacado"><Icon name="star" size={14} filled /></span>{/if}
+                  {#if everyone}<span class="from">{row.name || row.address || t("Unknown sender", "Remitente desconocido")}</span>{/if}
+                  <span class={["subject", { unread: !row.seen }]}>{subject(row)}</span>
+                  {#if row.transactional}<span class="warning" role="img" aria-label={t("Looks like a receipt, order or code", "Parece un recibo, pedido o código")} title={t("Looks like a receipt, order or code", "Parece un recibo, pedido o código")}><Icon name="warning" size={14} /></span>{/if}
+                  {#if row.flagged}<span class="warning" role="img" aria-label={t("Starred", "Destacado")} title={t("Starred", "Destacado")}><Icon name="star" size={14} filled /></span>{/if}
                   <span class="date muted num">{session.today ? formatTime(row.date) : formatDate(row.date)}</span>
                 </button>
               </li>
@@ -263,16 +324,16 @@
           {#if failure}
             <div class="state">
               <p class="error" role="alert">{failure}</p>
-              <button onclick={reload}>Reintentar</button>
+              <button onclick={reload}>{t("Retry", "Reintentar")}</button>
             </div>
           {:else if loading}
-            <p class="state muted">Cargando…</p>
+            <p class="state muted">{t("Loading…", "Cargando…")}</p>
           {:else if rows.length === 0}
             <p class="state muted">
-              {filtering ? "Ningún correo coincide con la búsqueda." : everyone ? "No queda nada de hoy en Recibidos." : "No quedan correos de este remitente."}
+              {filtering ? t("No email matches your search.", "Ningún correo coincide con la búsqueda.") : everyone ? t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.") : t("No emails left from this sender.", "No quedan correos de este remitente.")}
             </p>
           {:else if rows.length < total}
-            <p class="state"><button onclick={more}>Cargar más</button></p>
+            <p class="state"><button onclick={more}>{t("Load more", "Cargar más")}</button></p>
           {/if}
         {/if}
       </div>
@@ -310,7 +371,8 @@
   .panel { display: flex; flex-direction: column; height: 100%; }
   .empty { text-wrap: balance; display: grid; place-content: center; justify-items: center; height: 100%; padding: 24px; text-align: center; }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-  header .search { flex-basis: 100%; }
+  .find { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .find .search { flex: 1 1 200px; }
   h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 0; }
   .actions { display: flex; gap: 8px; }

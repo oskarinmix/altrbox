@@ -5,6 +5,7 @@
   import { errorText, formatCount } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
   import SenderRow from "./SenderRow.svelte";
 
   const PAGE = 100;
@@ -290,49 +291,49 @@
     <div class="top">
       <span class="search">
         <Icon name="search" />
-        <input type="search" bind:value={term} placeholder="Buscar remitente" aria-label="Buscar remitente" />
+        <input type="search" bind:value={term} placeholder={t("Search senders", "Buscar remitente")} aria-label={t("Search senders", "Buscar remitente")} />
       </span>
       <span class="order">
         <label>
-          Orden
+          {t("Sort", "Orden")}
           <select bind:value={sort}>
-            <option value="count">Cantidad</option>
-            <option value="size">Tamaño</option>
-            <option value="lastDate">Fecha</option>
-            <option value="name">Nombre</option>
+            <option value="count">{t("Count", "Cantidad")}</option>
+            <option value="size">{t("Size", "Tamaño")}</option>
+            <option value="lastDate">{t("Date", "Fecha")}</option>
+            <option value="name">{t("Name", "Nombre")}</option>
           </select>
         </label>
         <button type="button" class={["icon", { ascending: !descending }]} onclick={() => (descending = !descending)}
-          aria-label={descending ? "Descendente. Cambiar a ascendente" : "Ascendente. Cambiar a descendente"}
-          title={descending ? "Descendente" : "Ascendente"}
+          aria-label={descending ? t("Descending. Switch to ascending", "Descendente. Cambiar a ascendente") : t("Ascending. Switch to descending", "Ascendente. Cambiar a descendente")}
+          title={descending ? t("Descending", "Descendente") : t("Ascending", "Ascendente")}
         ><Icon name="down" /></button>
       </span>
     </div>
     <div class="controls">
       <fieldset>
-        <legend>Agrupar por</legend>
+        <legend>{t("Group by", "Agrupar por")}</legend>
         <span class="segments">
-          <label><input type="radio" value="address" bind:group={session.groupBy} /> Remitente</label>
-          <label><input type="radio" value="domain" bind:group={session.groupBy} /> Dominio</label>
+          <label><input type="radio" value="address" bind:group={session.groupBy} /> {t("Sender", "Remitente")}</label>
+          <label><input type="radio" value="domain" bind:group={session.groupBy} /> {t("Domain", "Dominio")}</label>
         </span>
       </fieldset>
       {#if session.today}
-        <span class="muted">Recibidos de hoy</span>
+        <span class="muted">{t("Today's inbox", "Recibidos de hoy")}</span>
       {:else}
-        <label><input type="checkbox" bind:checked={session.inboxOnly} /> Solo recibidos</label>
+        <label><input type="checkbox" bind:checked={session.inboxOnly} /> {t("Inbox only", "Solo recibidos")}</label>
       {/if}
     </div>
     <div class="controls">
       <button type="button" onclick={markLoaded} disabled={groups.length === 0}>
-        <Icon name="check" /> Marcar todos los cargados</button>
+        <Icon name="check" /> {t("Select all loaded", "Marcar todos los cargados")}</button>
       <button type="button" onclick={() => (session.selected = [])} disabled={session.selected.length === 0}>
-        <Icon name="close" /> Quitar marcas
+        <Icon name="close" /> {t("Clear selection", "Quitar marcas")}
       </button>
       <span class="summary muted num">
-        {#if session.selected.length > 0}{formatCount(session.selected.length)} {session.selected.length === 1 ? "marcado" : "marcados"} ·{/if}
+        {#if session.selected.length > 0}{formatCount(session.selected.length)} {session.selected.length === 1 ? t("selected", "marcado") : t("selected", "marcados")} ·{/if}
         {#if loaded}
-          {formatCount(totalGroups)} {session.groupBy === "domain" ? "grupos" : "remitentes"} ·
-          {formatCount(totalMessages)} correos
+          {formatCount(totalGroups)} {session.groupBy === "domain" ? t("groups", "grupos") : t("senders", "remitentes")} ·
+          {formatCount(totalMessages)} {t("emails", "correos")}
         {/if}
       </span>
     </div>
@@ -341,13 +342,13 @@
   {#if failure}
     <div class="failure" role="alert">
       <span class="error">{failure}</span>
-      <button type="button" onclick={() => load(groups.length ? "refresh" : "query")}>Reintentar</button>
+      <button type="button" onclick={() => load(groups.length ? "refresh" : "query")}>{t("Retry", "Reintentar")}</button>
     </div>
   {/if}
 
   {#if groups.length > 0}
     <div class="viewport" bind:this={viewport} onscroll={() => (scrollTop = viewport!.scrollTop)}>
-      <ul aria-label="Remitentes" style:height="{entries.length * ROW}px">
+      <ul aria-label={t("Senders", "Remitentes")} style:height="{entries.length * ROW}px">
         {#each visible as group, i (group.key)}
           <SenderRow
             {group} groupBy={session.groupBy} index={first + i} top={(first + i) * ROW}
@@ -363,13 +364,13 @@
   {:else if !failure}
     <p class="empty muted" role="status">
       {#if !loaded}
-        Cargando remitentes…
+        {t("Loading senders…", "Cargando remitentes…")}
       {:else if search}
-        Ningún remitente coincide con la búsqueda.
+        {t("No sender matches your search.", "Ningún remitente coincide con la búsqueda.")}
       {:else if session.today}
-        No queda nada de hoy en Recibidos.
+        {t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.")}
       {:else}
-        Todavía no hay remitentes.
+        {t("No senders yet.", "Todavía no hay remitentes.")}
       {/if}
     </p>
   {/if}

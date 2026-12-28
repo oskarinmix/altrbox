@@ -3,6 +3,7 @@
   import type { Backend, MessageRow, OpenedMessage } from "../lib/api";
   import { errorText, formatDate, formatSize } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
+  import { t } from "../lib/locale.svelte";
   import { mailDocument } from "./mailDocument";
 
   // Se crea uno por correo (`{#key}`): una respuesta atrasada no alcanza a otro.
@@ -71,15 +72,15 @@
 
 <article>
   <header>
-    <button bind:this={back} onclick={onback}><Icon name="back" /> Volver</button>
-    <h3>{message.subject || "(sin asunto)"}</h3>
+    <button bind:this={back} onclick={onback}><Icon name="back" /> {t("Back", "Volver")}</button>
+    <h3>{message.subject || t("(no subject)", "(sin asunto)")}</h3>
     <p class="muted">
       {message.name ?? ""}
-      {message.address ? `<${message.address}>` : "Remitente desconocido"} · {formatDate(message.date)}
+      {message.address ? `<${message.address}>` : t("Unknown sender", "Remitente desconocido")} · {formatDate(message.date)}
     </p>
-    {#if message.transactional}<p class="warning note"><Icon name="warning" size={14} /> Parece un recibo, pedido o código.</p>{/if}
+    {#if message.transactional}<p class="warning note"><Icon name="warning" size={14} /> {t("Looks like a receipt, order or code.", "Parece un recibo, pedido o código.")}</p>{/if}
     {#if content && content.remoteImages.length > 0 && !imagesLoaded}
-      <button disabled={loadingImages} onclick={loadImages}><Icon name="image" /> Cargar imágenes</button>
+      <button disabled={loadingImages} onclick={loadImages}><Icon name="image" /> {t("Load images", "Cargar imágenes")}</button>
     {/if}
     {#if notice}<p class="error" role="alert">{notice}</p>{/if}
   </header>
@@ -87,18 +88,18 @@
   {#if failure}
     <div class="state">
       <p class="error" role="alert">{failure}</p>
-      <button onclick={open}>Reintentar</button>
+      <button onclick={open}>{t("Retry", "Reintentar")}</button>
     </div>
   {:else if srcdoc === null}
-    <p class="state muted">Abriendo…</p>
+    <p class="state muted">{t("Opening…", "Abriendo…")}</p>
   {:else}
-    <iframe bind:this={frame} title="Contenido del correo" sandbox="allow-scripts" {srcdoc}></iframe>
+    <iframe bind:this={frame} title={t("Email content", "Contenido del correo")} sandbox="allow-scripts" {srcdoc}></iframe>
   {/if}
 
   <p class="destination muted" role="status">{destination}</p>
 
   {#if content && content.attachments.length > 0}
-    <ul aria-label="Adjuntos">
+    <ul aria-label={t("Attachments", "Adjuntos")}>
       {#each content.attachments as attachment, i (i)}
         <li><span>{attachment.name}</span> <span class="muted num">{formatSize(attachment.size)}</span></li>
       {/each}

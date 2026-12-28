@@ -3,6 +3,7 @@
   import type { Operation } from "../lib/api";
   import { errorText, formatCount } from "../lib/format";
   import { useSession } from "../lib/session.svelte";
+  import { t } from "../lib/locale.svelte";
 
   const DONE_MS = 6000;
   const { backend } = useSession();
@@ -15,44 +16,69 @@
   let pending = $state<number[]>([]);
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
-  const emails = (n: number) => `${formatCount(n)} ${n === 1 ? "correo" : "correos"}`;
-  const willGo = (n: number) => `${emails(n)} ${n === 1 ? "irá" : "irán"} a la papelera`;
+  const emails = (n: number) => `${formatCount(n)} ${n === 1 ? t("email", "correo") : t("emails", "correos")}`;
+  const willGo = (n: number) =>
+    t(`${emails(n)} will be moved to trash`, `${emails(n)} ${n === 1 ? "irá" : "irán"} a la papelera`);
   const reason = (op: Operation) => errorText({ code: op.error });
-  const skipped = (op: Operation) =>
-    op.skipped > 0 ? ` ${formatCount(op.skipped)} se omitieron y no se movieron.` : "";
+  const skipped = (op: Operation) => {
+    const n = formatCount(op.skipped);
+    return op.skipped > 0
+      ? ` ${t(`${n} were skipped and not moved.`, `${n} se omitieron y no se movieron.`)}`
+      : "";
+  };
   const untouched = (op: Operation) =>
     op.moved === 0
-      ? "No se movió ningún correo."
-      : `${emails(op.moved)} ya ${op.moved === 1 ? "está" : "están"} en la papelera; el resto no se movió.`;
+      ? t("No email was moved.", "No se movió ningún correo.")
+      : t(
+          `${emails(op.moved)} already in trash; the rest were not moved.`,
+          `${emails(op.moved)} ya ${op.moved === 1 ? "está" : "están"} en la papelera; el resto no se movió.`,
+        );
 
   function describe(op: Operation): string {
     switch (op.state) {
       case "waiting":
-        return `${willGo(op.total)} en unos segundos. Puedes deshacerlo.`;
-      case "paused":
-        return `En pausa: ${emails(op.total - op.moved - op.skipped)} aún sin mover a la papelera.`;
+        return `${willGo(op.total)} ${t("in a few seconds. You can undo it.", "en unos segundos. Puedes deshacerlo.")}`;
+      case "paused": {
+        const left = emails(op.total - op.moved - op.skipped);
+        return t(`Paused: ${left} not yet moved to trash.`, `En pausa: ${left} aún sin mover a la papelera.`);
+      }
       case "running":
-        return `Mandando ${emails(op.total)} a la papelera…`;
-      case "done":
-        return `${emails(op.moved)} ${op.moved === 1 ? "movido" : "movidos"} a la papelera de Gmail.${skipped(op)}`;
+        return t(`Moving ${emails(op.total)} to trash…`, `Mandando ${emails(op.total)} a la papelera…`);
+      case "done": {
+        const moved = emails(op.moved);
+        const done = t(
+          `${moved} moved to Gmail trash.`,
+          `${moved} ${op.moved === 1 ? "movido" : "movidos"} a la papelera de Gmail.`,
+        );
+        return done + skipped(op);
+      }
       case "partial":
-      case "failed":
-        return `Se movieron ${formatCount(op.moved)} de ${emails(op.total)} a la papelera. ${reason(op)}${skipped(op)}`;
+      case "failed": {
+        const moved = formatCount(op.moved);
+        const result = t(
+          `Moved ${moved} of ${emails(op.total)} to trash.`,
+          `Se movieron ${moved} de ${emails(op.total)} a la papelera.`,
+        );
+        return `${result} ${reason(op)}${skipped(op)}`;
+      }
       case "undone":
-        return `Deshecho. ${untouched(op)}`;
+        return `${t("Undone.", "Deshecho.")} ${untouched(op)}`;
       case "cancelled": {
         const why =
           !op.error || op.error === "uid_validity_changed"
-            ? "Gmail reorganizó el buzón. Vuelve a elegir los correos cuando termine el análisis."
+            ? t(
+                "Gmail reorganized the mailbox. Choose the emails again when the scan ends.",
+                "Gmail reorganizó el buzón. Vuelve a elegir los correos cuando termine el análisis.",
+              )
             : reason(op);
-        return `Cancelada: ${why} ${untouched(op)}`;
+        return `${t("Cancelled:", "Cancelada:")} ${why} ${untouched(op)}`;
       }
     }
   }
 
   function countdown(op: Operation): string {
     const seconds = Math.ceil(op.executeAfter - now / 1000);
-    return seconds > 0 ? `en ${seconds} s` : "ahora";
+    return seconds > 0 ? t(`in ${seconds} s`, `en ${seconds} s`) : t("now", "ahora");
   }
 
   const dismiss = (id: number) => (operations = operations.filter((o) => o.id !== id));
@@ -125,27 +151,27 @@
         {#if op.state === "waiting"}
           <span class="num">{willGo(op.total)} {countdown(op)}</span>
           <button class="primary" disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.undoOperation(op.id))}>
-            Deshacer
+            {t("Undo", "Deshacer")}
           </button>
         {:else if op.state === "running"}
           <span class="num">
-            Mandando a la papelera: {formatCount(op.moved)} de {emails(op.total)}
+            {t("Moving to trash:", "Mandando a la papelera:")} {formatCount(op.moved)} {t("of", "de")} {emails(op.total)}
           </span>
-          <progress max={op.total} value={op.moved} aria-label="Correos movidos"></progress>
+          <progress max={op.total} value={op.moved} aria-label={t("Emails moved", "Correos movidos")}></progress>
         {:else}
           <span class={op.state === "partial" || op.state === "failed" ? "error" : ""}>
-            {describe(op)}{op.state === "done" ? " Gmail los conserva 30 días." : ""}
+            {describe(op)}{op.state === "done" ? ` ${t("Gmail keeps them for 30 days.", "Gmail los conserva 30 días.")}` : ""}
           </span>
           {#if op.state === "paused"}
             <button class="primary" disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.resumeOperation(op.id))}>
-              Continuar
+              {t("Continue", "Continuar")}
             </button>
-            <button disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.undoOperation(op.id))}>Descartar</button>
+            <button disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.undoOperation(op.id))}>{t("Discard", "Descartar")}</button>
           {:else if op.state === "partial" || op.state === "failed"}
-            <button disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.resumeOperation(op.id))}>Reintentar</button>
-            <button onclick={() => dismiss(op.id)}>Cerrar aviso</button>
+            <button disabled={pending.includes(op.id)} onclick={() => act(op.id, () => backend.resumeOperation(op.id))}>{t("Retry", "Reintentar")}</button>
+            <button onclick={() => dismiss(op.id)}>{t("Dismiss", "Cerrar aviso")}</button>
           {:else if op.state === "cancelled"}
-            <button onclick={() => dismiss(op.id)}>Cerrar aviso</button>
+            <button onclick={() => dismiss(op.id)}>{t("Dismiss", "Cerrar aviso")}</button>
           {/if}
         {/if}
       </li>
