@@ -113,7 +113,7 @@ Algunas cuentas de empresa no permiten contraseñas de aplicación. En ese caso 
 
 ### 4.5 Protecciones
 
-- Los remitentes con asuntos que parecen recibos, facturas, pedidos o códigos llevan un aviso ⚠ y piden una confirmación aparte. La detección cubre español e inglés.
+- Los remitentes con asuntos que parecen recibos, facturas, pedidos o códigos llevan un aviso ⚠. Esos correos se conservan salvo que se marque una casilla aparte. La detección cubre español e inglés.
 - El usuario puede **proteger** un remitente. Mientras lo esté, ninguna acción en bloque lo afecta.
 - Nada aparece preseleccionado.
 

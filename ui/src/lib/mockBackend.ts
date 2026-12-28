@@ -62,7 +62,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   const calls: MockBackend["calls"] = [];
   const protectedSenders = new Set<string>();
   const requested = new Map<string, number>();
-  const trashPreviews = new Map<string, { preview: TrashPreview; ids: number[] }>();
+  const trashPreviews = new Map<string, { ids: number[]; withoutReceipts: number[] }>();
   const unsubscribePreviews = new Map<string, UnsubscribePreview>();
   const operations = new Map<number, { operation: Operation; ids: Set<number> }>();
   let nextId = 1000;
@@ -195,30 +195,42 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       const senders: TrashPreview["senders"] = [];
       for (const m of final) {
         const sender = senders.find((s) => s.accountId === m.accountId && s.address === m.address);
-        if (sender) sender.count++;
-        else senders.push({ accountId: m.accountId, address: m.address, name: m.name, count: 1 });
+        if (sender) {
+          sender.count++;
+          sender.transactional += Number(m.transactional);
+        } else
+          senders.push({
+            accountId: m.accountId, address: m.address, name: m.name, count: 1,
+            transactional: Number(m.transactional),
+          });
       }
+      const receipts = final.filter((m) => m.transactional);
       const preview: TrashPreview = {
         previewId: `t${++nextId}`, total: final.length, senders,
         sizeBytes: final.reduce((sum, m) => sum + m.size, 0),
         skippedFlagged: unprotected.length - final.length,
         skippedProtected: chosen.length - unprotected.length,
-        transactional: final.filter((m) => m.transactional).length,
+        transactional: receipts.length,
+        transactionalSizeBytes: receipts.reduce((sum, m) => sum + m.size, 0),
       };
-      trashPreviews.set(preview.previewId, { preview, ids: final.map((m) => m.id) });
+      trashPreviews.set(preview.previewId, {
+        ids: final.map((m) => m.id),
+        withoutReceipts: final.filter((m) => !m.transactional).map((m) => m.id),
+      });
       return preview;
     },
     async confirmTrash(previewId, acceptTransactional) {
       const saved = trashPreviews.get(previewId);
       if (!saved) throw appError("preview_expired");
-      if (saved.preview.transactional > 0 && !acceptTransactional) throw appError("confirmation_required");
+      const ids = acceptTransactional ? saved.ids : saved.withoutReceipts;
+      if (saved.ids.length > 0 && ids.length === 0) throw appError("confirmation_required");
       trashPreviews.delete(previewId);
       const id = ++nextId;
       const operation: Operation = {
         id, state: "waiting", createdAt: now(), executeAfter: now() + Math.ceil(undoMs / 1000),
-        total: saved.ids.length, moved: 0, failed: 0, skipped: 0, error: null,
+        total: ids.length, moved: 0, failed: 0, skipped: 0, error: null,
       };
-      operations.set(id, { operation, ids: new Set(saved.ids) });
+      operations.set(id, { operation, ids: new Set(ids) });
       setTimeout(() => execute(id), undoMs);
       return setState(id, {});
     },

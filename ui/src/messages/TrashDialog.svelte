@@ -46,11 +46,14 @@
   });
   // Solo vale la vista previa de lo que está elegido ahora.
   const preview = $derived(saved && saved.selection === selection ? saved.preview : null);
-  const allowed = $derived(
-    preview !== null && !confirming && preview.total > 0 && (preview.transactional === 0 || accept),
-  );
+  /** Lo que se mandará: los que parecen recibos solo van si se marca su casilla. */
+  const total = $derived(preview ? preview.total - (accept ? 0 : preview.transactional) : 0);
+  const size = $derived(preview ? preview.sizeBytes - (accept ? 0 : preview.transactionalSizeBytes) : 0);
+  const allowed = $derived(preview !== null && !confirming && total > 0);
   const byAccount = $derived.by(() => {
-    const senders = preview?.senders ?? [];
+    const senders = (preview?.senders ?? [])
+      .map((s) => ({ ...s, count: s.count - (accept ? 0 : s.transactional) }))
+      .filter((s) => s.count > 0);
     return [...new Set(senders.map((s) => s.accountId))].map((id) => ({
       email: accounts.find((a) => a.id === id)?.email ?? `Cuenta ${id}`,
       senders: senders.filter((s) => s.accountId === id),
@@ -83,7 +86,7 @@
     confirming = true;
     notice = null;
     try {
-      await backend.confirmTrash(preview.previewId, preview.transactional > 0 && accept);
+      await backend.confirmTrash(preview.previewId, accept);
       ondone();
       return;
     } catch (error) {
@@ -140,7 +143,7 @@
   <div aria-live="polite">
     {#if notice}<p class="error">{notice}</p>{/if}
     {#if preview}
-      <p><strong class="num">Total: {plural(preview.total, "correo", "correos")}</strong> · <span class="num">{formatSize(preview.sizeBytes)}</span></p>
+      <p><strong class="num">Total: {plural(total, "correo", "correos")}</strong> · <span class="num">{formatSize(size)}</span></p>
       <p class="muted">
         Se excluyen {plural(preview.skippedFlagged, "destacado", "destacados")} y
         {formatCount(preview.skippedProtected)} de remitentes protegidos.
@@ -175,7 +178,7 @@
     {#if preview.transactional > 0}
       <label class="warning">
         <input type="checkbox" bind:checked={accept} disabled={confirming} />
-        ⚠ Incluye {plural(preview.transactional, "correo que parece", "correos que parecen")} recibos, pedidos o códigos. Quiero mandarlos igualmente.
+        ⚠ Incluir también {plural(preview.transactional, "correo que parece", "correos que parecen")} recibos, pedidos o códigos. Si no marcas esta casilla, se conservan.
       </label>
     {/if}
   {/if}
@@ -183,7 +186,7 @@
   <div class="actions">
     <button bind:this={cancel} disabled={confirming} onclick={() => dismiss()}>Cancelar</button>
     <button class="danger" disabled={!allowed} onclick={confirm}>
-      {preview ? `Mandar ${formatCount(preview.total)} a la papelera` : "Mandar a la papelera"}
+      {preview ? `Mandar ${formatCount(total)} a la papelera` : "Mandar a la papelera"}
     </button>
   </div>
 </dialog>

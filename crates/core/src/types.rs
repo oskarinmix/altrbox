@@ -329,8 +329,9 @@ pub struct TrashPreview {
     pub senders: Vec<TrashPreviewSender>,
     pub skipped_flagged: u32,
     pub skipped_protected: u32,
-    /// Si es mayor que cero, `confirm_trash` exige aceptarlo.
+    /// Parecen recibos, pedidos o códigos. `confirm_trash` los conserva si no se aceptan.
     pub transactional: u32,
+    pub transactional_size_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -340,6 +341,8 @@ pub struct TrashPreviewSender {
     pub address: String,
     pub name: Option<String>,
     pub count: u32,
+    /// Cuántos de `count` parecen recibos, pedidos o códigos.
+    pub transactional: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

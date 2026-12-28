@@ -27,7 +27,7 @@ const ERRORS: Record<ErrorCode, string> = {
   not_found: "Ese elemento ya no existe.",
   already_exists: "Esa cuenta ya está añadida.",
   preview_expired: "La vista previa caducó. Vuelve a abrirla.",
-  confirmation_required: "Confirma el aviso sobre recibos y códigos.",
+  confirmation_required: "Todos parecen recibos, pedidos o códigos. Marca la casilla para incluirlos.",
   invalid_state: "La acción ya no se puede cambiar.",
   blocked_url: "Grust bloqueó esa dirección por seguridad.",
   secrets_unavailable: "El llavero del sistema no está disponible.",

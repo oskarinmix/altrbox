@@ -113,6 +113,28 @@ async fn transactional_needs_acceptance_and_undo_before_deadline_touches_nothing
 }
 
 #[tokio::test(start_paused = true)]
+async fn receipts_stay_unless_accepted() {
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        message(2, SENDER, "Factura", 2),
+        message(3, SENDER, "Rebajas", 3),
+    ]);
+    let (engine, _) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let preview = fixture.preview(&engine).await;
+    assert_eq!((preview.total, preview.transactional), (3, 1));
+    assert_eq!((preview.size_bytes, preview.transactional_size_bytes), (300, 100));
+    assert_eq!((preview.senders[0].count, preview.senders[0].transactional), (3, 1));
+    let operation = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    assert_eq!(operation.total, 2);
+    assert_eq!(completed(&engine, &mut events).await.moved, 2);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.messages.keys().copied().collect::<Vec<_>>(), [2]);
+    });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn cut_after_move_and_externally_deleted_messages_are_fine() {
     let fixture = Fixture::with_messages(vec![
         message(1, SENDER, "Oferta", 1),

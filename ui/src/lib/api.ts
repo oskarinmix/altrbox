@@ -92,11 +92,12 @@ export interface TrashPreview {
   previewId: string;
   total: number;
   sizeBytes: number;
-  senders: { accountId: number; address: string; name: string | null; count: number }[];
+  senders: { accountId: number; address: string; name: string | null; count: number; transactional: number }[];
   skippedFlagged: number;
   skippedProtected: number;
-  /** Mayor que cero: `confirmTrash` exige `acceptTransactional`. */
+  /** Parecen recibos, pedidos o códigos. Sin `acceptTransactional` se conservan. */
   transactional: number;
+  transactionalSizeBytes: number;
 }
 
 export type OperationState =

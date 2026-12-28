@@ -16,7 +16,7 @@ struct Expiring<T> {
 pub(super) struct FrozenTrash {
     ids: Vec<MessageId>,
     include_flagged: bool,
-    transactional: u32,
+    transactional: HashSet<MessageId>,
 }
 
 fn expired() -> GrustError {
@@ -29,27 +29,34 @@ impl Engine {
         let targets = self.store(move |store| store.select_trash_targets(&selection)).await?;
         let mut senders = BTreeMap::new();
         let mut ids = Vec::new();
-        let mut transactional = 0;
+        let mut transactional = HashSet::new();
+        let mut transactional_size_bytes = 0;
         let mut size_bytes = 0;
         for row in targets.messages {
             ids.push(row.id);
-            transactional += u32::from(row.transactional);
+            if row.transactional {
+                transactional.insert(row.id);
+                transactional_size_bytes += u64::from(row.size);
+            }
             size_bytes += u64::from(row.size);
-            senders
-                .entry((row.account_id, row.address.clone()))
-                .or_insert(TrashPreviewSender {
+            let sender = senders.entry((row.account_id, row.address.clone())).or_insert(
+                TrashPreviewSender {
                     account_id: row.account_id,
                     address: row.address,
                     name: row.name,
                     count: 0,
-                })
-                .count += 1;
+                    transactional: 0,
+                },
+            );
+            sender.count += 1;
+            sender.transactional += u32::from(row.transactional);
         }
         let preview_id = uuid::Uuid::new_v4().to_string();
         let mut previews = self.inner.previews.lock().await;
         let now = Instant::now();
         previews.trash.retain(|_, entry| entry.deadline > now);
         let total = ids.len() as u32;
+        let transactional_count = transactional.len() as u32;
         previews.trash.insert(
             preview_id.clone(),
             Expiring {
@@ -64,7 +71,8 @@ impl Engine {
             senders: senders.into_values().collect(),
             skipped_flagged: targets.skipped_flagged,
             skipped_protected: targets.skipped_protected,
-            transactional,
+            transactional: transactional_count,
+            transactional_size_bytes,
         })
     }
 
@@ -82,13 +90,18 @@ impl Engine {
             .get(preview_id)
             .filter(|entry| entry.deadline > now)
             .ok_or_else(expired)?;
-        if entry.payload.transactional > 0 && !accept_transactional {
+        // Sin aceptarlos se conservan; si no hay otros, no queda nada que mandar.
+        let excluded = if accept_transactional { 0 } else { entry.payload.transactional.len() };
+        if excluded > 0 && excluded == entry.payload.ids.len() {
             return Err(error(
                 ErrorCode::ConfirmationRequired,
-                "Hay que aceptar el aviso de correos transaccionales",
+                "Todos los correos parecen recibos, pedidos o códigos",
             ));
         }
-        let frozen = previews.trash.remove(preview_id).ok_or_else(expired)?.payload;
+        let mut frozen = previews.trash.remove(preview_id).ok_or_else(expired)?.payload;
+        if excluded > 0 {
+            frozen.ids.retain(|id| !frozen.transactional.contains(id));
+        }
         if frozen.ids.is_empty() {
             return Err(error(ErrorCode::InvalidInput, "La selección está vacía"));
         }
