@@ -1,5 +1,6 @@
 //! Coordinación de cuentas, sincronización y acciones de Grust.
 
+mod labels;
 mod operations;
 mod previews;
 mod sync;

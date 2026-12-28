@@ -64,6 +64,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   const calls: MockBackend["calls"] = [];
   const protectedSenders = new Set<string>();
   const pinned = new Set<string>();
+  const labels = new Set(["Casa", "Compras", "Trabajo"]);
   const requested = new Map<string, number>();
   const trashPreviews = new Map<string, { ids: number[]; withoutReceipts: number[] }>();
   const unsubscribePreviews = new Map<string, UnsubscribePreview>();
@@ -256,6 +257,13 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       operations.set(id, { operation, ids: new Set(ids) });
       setTimeout(() => execute(id), undoMs);
       return setState(id, {});
+    },
+    listLabels: async () => [...labels].sort((a, b) => a.localeCompare(b)),
+    async addLabel({ accountIds, inboxOnly, since, search, target, label }) {
+      labels.add(label);
+      return visible(accountIds, inboxOnly, since).filter(finder(search)).filter((m) =>
+        target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
+      ).length;
     },
     async undoOperation(id) {
       if (!["waiting", "paused"].includes(operations.get(id)?.operation.state ?? "")) throw appError("invalid_state");

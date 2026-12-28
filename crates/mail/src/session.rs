@@ -7,6 +7,7 @@ use async_imap::{
 use async_trait::async_trait;
 use grust_core::{
     error::{ErrorCode, GrustError, Result},
+    label::clean_label,
     ports::MailSession,
     types::*,
 };
@@ -15,6 +16,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use crate::{
     connect::{COMMAND, DOWNLOAD, command, network},
     parse::{body, flags, message, uid},
+    utf7,
 };
 
 const HEADERS: &str = concat!(
@@ -45,6 +47,15 @@ fn uid_set(uids: &[u32]) -> Result<String> {
         rest = &rest[consecutive + 1..];
     }
     Ok(ranges.join(","))
+}
+
+fn invalid_label() -> GrustError {
+    GrustError::new(ErrorCode::InvalidInput, "Gmail no admite ese nombre de etiqueta")
+}
+
+/// Última barrera: aquí nunca llega una etiqueta de sistema, que podría mover el correo.
+fn label_name(name: &str) -> Result<String> {
+    clean_label(name).ok_or_else(invalid_label)
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T> {
@@ -200,5 +211,46 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             return Err(GrustError::new(ErrorCode::Unsupported, "Gmail no admite UID MOVE"));
         }
         command(COMMAND, self.inner.uid_mv(set, trash)).await
+    }
+
+    async fn labels(&mut self) -> Result<Vec<String>> {
+        let mut labels = Vec::new();
+        self.read_command(r#"LIST "" "*""#, COMMAND, |reply| {
+            if let Response::MailboxData(MailboxDatum::List(folder)) = reply
+                && !folder.name_attributes.contains(&NameAttribute::NoSelect)
+                // `imap-proto` deja las barras que protegen las comillas.
+                && let Some(name) = utf7::decode(&folder.name.replace("\\\"", "\""))
+                && clean_label(&name).as_ref() == Some(&name)
+            {
+                labels.push(name);
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(labels)
+    }
+
+    async fn create_label(&mut self, name: &str) -> Result<()> {
+        let name = label_name(name)?;
+        crate::connect::timed(COMMAND, async {
+            match self.inner.create(utf7::encode(&name)).await {
+                Err(error @ async_imap::error::Error::No(_)) => {
+                    let error = crate::connect::classify(error, false);
+                    Err(if error.code == ErrorCode::Network { invalid_label() } else { error })
+                }
+                other => other.map_err(|error| crate::connect::classify(error, false)),
+            }
+        })
+        .await
+    }
+
+    async fn add_label(&mut self, uids: &[u32], name: &str) -> Result<()> {
+        let name = utf7::encode(&label_name(name)?).replace('"', "\\\"");
+        let set = uid_set(uids)?;
+        if set.is_empty() {
+            return Ok(());
+        }
+        let request = format!("UID STORE {set} +X-GM-LABELS (\"{name}\")");
+        self.read_command(&request, COMMAND, |_| Ok(())).await
     }
 }

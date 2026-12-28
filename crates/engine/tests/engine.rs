@@ -858,6 +858,15 @@ impl MailSession for SlowSession {
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
         self.0.move_to_trash(uids, trash).await
     }
+    async fn labels(&mut self) -> Result<Vec<String>> {
+        self.0.labels().await
+    }
+    async fn create_label(&mut self, name: &str) -> Result<()> {
+        self.0.create_label(name).await
+    }
+    async fn add_label(&mut self, uids: &[u32], name: &str) -> Result<()> {
+        self.0.add_label(uids, name).await
+    }
 }
 
 /// Empieza un análisis lento de 50 correos y devuelve el primero que aparece.
@@ -940,5 +949,54 @@ async fn offline_requests_do_not_pile_up() {
     tokio::time::sleep(Duration::from_secs(30)).await;
     let scans = fixture.mail.edit(EMAIL, |m| m.calls.iter().filter(|c| *c == "list_uids").count());
     assert!(scans <= 2, "{scans} análisis seguidos");
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn labels_only_the_chosen_messages_and_can_be_repeated() {
+    let mut starred = message(3, SENDER, "Oferta", 3);
+    starred.flagged = true;
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        message(2, SENDER, "Oferta", 2),
+        starred,
+    ]);
+    let (engine, _) = fixture.seeded().await;
+    engine.set_sender_protected(vec![SENDER.into()], true).await.unwrap();
+    let page = engine
+        .list_messages(MessageQuery {
+            account_ids: None,
+            group_by: GroupBy::Address,
+            key: None,
+            inbox_only: false,
+            since: None,
+            search: None,
+            offset: 0,
+            limit: 10,
+        })
+        .await
+        .unwrap();
+    let ids = page.messages.iter().filter(|m| m.date >= 2).map(|m| m.id).collect();
+    let request = LabelRequest {
+        account_ids: None,
+        inbox_only: false,
+        since: None,
+        search: None,
+        target: LabelTarget::Messages { ids },
+        label: "Zelle".into(),
+    };
+    // Un corte a mitad: la etiqueta ya está creada y uno de los correos, etiquetado.
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.calls.clear();
+        mail.script = vec![None, None, None, None, None, Some(ErrorCode::Network)];
+    });
+    let error = engine.add_label(request.clone()).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Network);
+    assert_eq!(engine.add_label(request).await.unwrap(), 2);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.iter().filter(|call| *call == "create_label").count(), 1);
+        assert_eq!(mail.labels["Zelle"], [2, 3].into());
+        assert_eq!(mail.messages.len(), 3);
+    });
     engine.shutdown().await;
 }

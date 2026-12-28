@@ -79,6 +79,19 @@ pub async fn confirm_trash(
 }
 
 #[tauri::command]
+pub async fn list_labels(
+    engine: App<'_>,
+    account_ids: Option<Vec<AccountId>>,
+) -> Result<Vec<String>> {
+    engine.list_labels(account_ids).await
+}
+
+#[tauri::command]
+pub async fn add_label(engine: App<'_>, request: LabelRequest) -> Result<u32> {
+    engine.add_label(request).await
+}
+
+#[tauri::command]
 pub async fn undo_operation(engine: App<'_>, operation_id: OperationId) -> Result<Operation> {
     engine.undo_operation(operation_id).await
 }

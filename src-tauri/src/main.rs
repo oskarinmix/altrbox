@@ -72,6 +72,8 @@ fn main() {
             commands::load_remote_images,
             commands::preview_trash,
             commands::confirm_trash,
+            commands::list_labels,
+            commands::add_label,
             commands::undo_operation,
             commands::resume_operation,
             commands::list_operations,

@@ -27,6 +27,12 @@ pub trait MailSession: Send {
     async fn mark_seen(&mut self, uid: u32) -> Result<()>;
     /// `UID MOVE`. Nunca usa EXPUNGE ni `\Deleted`; sin MOVE devuelve `Unsupported`.
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()>;
+    /// Etiquetas del usuario, sin las carpetas de Gmail.
+    async fn labels(&mut self) -> Result<Vec<String>>;
+    /// `InvalidInput` si Gmail no acepta el nombre.
+    async fn create_label(&mut self, name: &str) -> Result<()>;
+    /// Añade una etiqueta que ya existe. Omite los UID que ya no existen.
+    async fn add_label(&mut self, uids: &[u32], name: &str) -> Result<()>;
 }
 
 pub trait SecretStore: Send + Sync {

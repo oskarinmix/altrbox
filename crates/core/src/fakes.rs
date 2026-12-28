@@ -112,6 +112,8 @@ pub struct FakeMailbox {
     pub uid_validity: u32,
     pub messages: BTreeMap<u32, RemoteMessage>,
     pub trash: Vec<RemoteMessage>,
+    /// UID de cada etiqueta.
+    pub labels: BTreeMap<String, BTreeSet<u32>>,
     pub supports_move: bool,
     /// Errores que devolverán las próximas llamadas, en orden. `None` deja pasar una.
     pub script: Vec<Option<ErrorCode>>,
@@ -133,6 +135,7 @@ impl FakeMail {
                 uid_validity: 1,
                 messages: messages.into_iter().map(|m| (m.uid, m)).collect(),
                 trash: vec![],
+                labels: BTreeMap::new(),
                 supports_move: true,
                 script: vec![],
                 drop_after_move: false,
@@ -248,6 +251,22 @@ impl MailSession for FakeSession {
             if std::mem::take(&mut m.drop_after_move) {
                 return Err(GrustError::new(ErrorCode::Network, "corte simulado"));
             }
+            Ok(())
+        })
+    }
+    async fn labels(&mut self) -> Result<Vec<String>> {
+        self.call("labels", |m| Ok(m.labels.keys().cloned().collect()))
+    }
+    async fn create_label(&mut self, name: &str) -> Result<()> {
+        self.call("create_label", |m| {
+            m.labels.insert(name.into(), BTreeSet::new());
+            Ok(())
+        })
+    }
+    async fn add_label(&mut self, uids: &[u32], name: &str) -> Result<()> {
+        self.call("add_label", |m| {
+            let present = uids.iter().filter(|uid| m.messages.contains_key(uid));
+            m.labels.get_mut(name).ok_or_else(not_found)?.extend(present);
             Ok(())
         })
     }

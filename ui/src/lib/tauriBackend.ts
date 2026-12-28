@@ -16,6 +16,8 @@ export const tauriBackend: Backend = {
   previewTrash: (selection) => invoke("preview_trash", { selection }),
   confirmTrash: (previewId, acceptTransactional) =>
     invoke("confirm_trash", { previewId, acceptTransactional }),
+  listLabels: (accountIds) => invoke("list_labels", { accountIds }),
+  addLabel: (request) => invoke("add_label", { request }),
   undoOperation: (operationId) => invoke("undo_operation", { operationId }),
   resumeOperation: (operationId) => invoke("resume_operation", { operationId }),
   listOperations: () => invoke("list_operations"),

@@ -104,6 +104,16 @@ export interface TrashSelection {
   search: MessageSearch | null;
   target: TrashTarget;
 }
+/** Etiquetar no mueve ni borra: alcanza también a destacados y protegidos. */
+export interface LabelRequest {
+  accountIds: number[] | null;
+  inboxOnly: boolean;
+  since: number | null;
+  search: MessageSearch | null;
+  target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };
+  /** Se crea si no existe. */
+  label: string;
+}
 export interface TrashPreview {
   previewId: string;
   total: number;
@@ -204,6 +214,10 @@ export interface Backend {
   loadRemoteImages(messageId: number): Promise<string>;
   previewTrash(selection: TrashSelection): Promise<TrashPreview>;
   confirmTrash(previewId: string, acceptTransactional: boolean): Promise<Operation>;
+  /** Etiquetas del usuario en Gmail. */
+  listLabels(accountIds: number[] | null): Promise<string[]>;
+  /** Repetirlo no duplica nada. Devuelve cuántos correos se etiquetaron. */
+  addLabel(request: LabelRequest): Promise<number>;
   /** Vale en `waiting` y `paused`. */
   undoOperation(operationId: number): Promise<Operation>;
   /** Vale en `paused`, `partial` y `failed`. */

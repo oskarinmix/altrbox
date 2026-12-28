@@ -279,3 +279,38 @@ async fn timeout_is_network() {
 fn builds_tls_with_platform_verifier() {
     assert!(super::connect::tls_config().is_ok());
 }
+
+#[tokio::test]
+async fn labels_are_listed_created_and_added_without_system_names() {
+    let list = "* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n\
+                * LIST (\\Noselect) \"/\" \"[Gmail]\"\r\n\
+                * LIST (\\Trash) \"/\" \"[Gmail]/Trash\"\r\n\
+                * LIST (\\Noselect) \"/\" \"Padre\"\r\n\
+                * LIST () \"/\" \"Padre/A&APE-o\"\r\n\
+                * LIST () \"/\" \"Mi \\\"banco\\\"\"\r\n{tag} OK carpetas\r\n";
+    let (mut mail, task) = session(
+        true,
+        &[
+            (r#"LIST "" "*""#, list),
+            (r#"CREATE "A&APE-o &- m&AOE-s""#, "{tag} OK creada\r\n"),
+            (r#"CREATE "Otra""#, "{tag} NO [CANNOT] nombre reservado\r\n"),
+            (
+                r#"UID STORE 1:2,9 +X-GM-LABELS ("Mi \"banco\"")"#,
+                "* 1 FETCH (UID 1 X-GM-LABELS (\"Mi \\\"banco\\\"\"))\r\n{tag} OK etiquetado\r\n",
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(mail.labels().await.unwrap(), ["Padre/Año", "Mi \"banco\""]);
+    mail.create_label("Año & más").await.unwrap();
+    assert_eq!(mail.create_label("Otra").await.unwrap_err().code, ErrorCode::InvalidInput);
+    mail.add_label(&[9, 2, 1], "Mi \"banco\"").await.unwrap();
+    mail.add_label(&[], "Zelle").await.unwrap();
+    // Ninguna orden llega a Gmail con un nombre de sistema.
+    for bad in ["\\Trash", "\\Deleted", "Trash", "[Gmail]/Trash"] {
+        assert_eq!(mail.create_label(bad).await.unwrap_err().code, ErrorCode::InvalidInput);
+        assert_eq!(mail.add_label(&[1], bad).await.unwrap_err().code, ErrorCode::InvalidInput);
+    }
+    drop(mail);
+    task.await.unwrap();
+}

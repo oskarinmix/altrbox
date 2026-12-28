@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import type { GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
+  import type { AppError, GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
   import { errorText, formatCount, formatDate, formatTime } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
   import UnsubscribeDialog from "../unsubscribe/UnsubscribeDialog.svelte";
+  import LabelDialog from "./LabelDialog.svelte";
   import Reader from "./Reader.svelte";
   import TrashDialog from "./TrashDialog.svelte";
 
@@ -36,7 +37,11 @@
 
   type Scope = Omit<TrashSelection, "target">;
   type Senders = { groupBy: GroupBy; keys: string[] };
-  let trash = $state.raw<(Scope & { target: ({ type: "senders" } & Senders) | { type: "messages"; ids: number[] } }) | null>(null);
+  type Chosen = Scope & { target: ({ type: "senders" } & Senders) | { type: "messages"; ids: number[] } };
+  let trash = $state.raw<Chosen | null>(null);
+  let labeling = $state.raw<{ chosen: Chosen; count: number } | null>(null);
+  let labelBusy = $state(false);
+  let labelNotice = $state<{ text: string; failed: boolean } | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
   /** Sin remitente elegido, «Hoy» muestra los de todos (`null`). */
@@ -59,6 +64,11 @@
   );
   const chosenCount = $derived(chosen.reduce((sum, group) => sum + group.count, 0));
   const unsubscribable = $derived(chosen.filter((group) => group.canUnsubscribe));
+
+  /** Correos a los que afectan los botones: el abierto, los marcados, lo encontrado o los remitentes. */
+  const affected = $derived(
+    reading ? 1 : checked.size > 0 ? checked.size : chosen.length === 0 || settling ? 0 : filtering ? total : chosenCount,
+  );
 
   /** Un dominio con varias direcciones, o una de ellas, no se distingue por el nombre. */
   const nameOf = (entry: SenderEntry) =>
@@ -213,8 +223,8 @@
     if (!failure && box.scrollHeight - box.scrollTop - box.clientHeight < 200 && box.scrollTop > 0) void more();
   }
 
-  function openTrash() {
-    trash = {
+  function target(): Chosen {
+    return {
       ...session.scope,
       search: reading || checked.size > 0 ? null : filter,
       // Con un correo abierto la acción es solo sobre él.
@@ -224,6 +234,23 @@
           ? { type: "messages", ids: [...checked] }
           : { type: "senders", ...session.sendersOf(chosen) },
     };
+  }
+
+  async function addLabel(label: string) {
+    const { chosen } = labeling!;
+    labeling = null;
+    labelBusy = true;
+    labelNotice = { text: t(`Adding “${label}”…`, `Añadiendo «${label}»…`), failed: false };
+    try {
+      const count = await session.backend.addLabel({ ...chosen, label });
+      labelNotice = { text: t(`“${label}” added to ${emails(count)}.`, `«${label}» añadida a ${emails(count)}.`), failed: false };
+    } catch (error) {
+      const text = (error as Partial<AppError>).code === "invalid_input"
+        ? t(`Gmail does not allow “${label}” as a label name.`, `Gmail no admite «${label}» como nombre de etiqueta.`)
+        : `${errorText(error)} ${t("Some emails may already have the label; you can repeat it safely.", "Puede que algunos correos ya tengan la etiqueta; puedes repetirlo sin problema.")}`;
+      labelNotice = { text, failed: true };
+    }
+    labelBusy = false;
   }
 
   function trashDone() {
@@ -277,14 +304,25 @@
         {#if session.today && session.focused}
           <button onclick={() => (session.focused = null)}><Icon name="calendar" /> {t("Show all of today", "Ver todo lo de hoy")}</button>
         {/if}
-        <button class="danger" onclick={openTrash} disabled={!reading && checked.size === 0 && (chosen.length === 0 || settling || (filtering && total === 0))}>
+        <button class="danger" onclick={() => (trash = target())} disabled={affected === 0}>
           <Icon name="trash" />
           {reading ? t("Move this one to trash", "Mandar este a la papelera") : checked.size > 0 ? t(`Move ${formatCount(checked.size)} to trash`, `Mandar ${formatCount(checked.size)} a la papelera`) : filtering ? t("Move matches to trash", "Mandar lo encontrado a la papelera") : t("Move to trash", "A la papelera")}
+        </button>
+        <button onclick={() => (labeling = { chosen: target(), count: affected })} disabled={affected === 0 || labelBusy}>
+          <Icon name="tag" /> {t("Label", "Etiquetar")}
         </button>
         {#if unsubscribable.length > 0}
           <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> {t("Unsubscribe", "Darse de baja")}</button>
         {/if}
       </div>
+      {#if labelNotice}
+        <p class="notice">
+          <span role={labelNotice.failed ? "alert" : "status"} class={{ error: labelNotice.failed }}>{labelNotice.text}</span>
+          {#if !labelBusy}
+            <button class="icon" onclick={() => (labelNotice = null)} aria-label={t("Dismiss", "Ocultar aviso")}><Icon name="close" /></button>
+          {/if}
+        </p>
+      {/if}
       {#if source && !reading}
         <div class="find">
           <select bind:value={exclude} aria-label={t("How to search", "Cómo buscar")}>
@@ -369,6 +407,15 @@
     ondone={trashDone}
   />
 {/if}
+{#if labeling}
+  <LabelDialog
+    backend={session.backend}
+    accountIds={labeling.chosen.accountIds}
+    count={labeling.count}
+    onclose={() => (labeling = null)}
+    onpick={addLabel}
+  />
+{/if}
 {#if unsubscribe}
   <UnsubscribeDialog
     accountIds={unsubscribe.accountIds}
@@ -387,7 +434,8 @@
   .find .search { flex: 1 1 200px; }
   h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 0; }
-  .actions { display: flex; gap: 8px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .notice { display: flex; flex: 1 0 100%; align-items: center; justify-content: space-between; gap: 8px; }
   .body { position: relative; flex: 1; min-height: 0; }
   .scroller { height: 100%; overflow: auto; }
   .reader { position: absolute; inset: 0; }

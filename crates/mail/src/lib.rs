@@ -3,6 +3,7 @@
 mod connect;
 mod parse;
 mod session;
+mod utf7;
 
 pub use connect::GmailConnector;
 

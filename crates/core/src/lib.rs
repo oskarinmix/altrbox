@@ -3,6 +3,7 @@
 pub mod error;
 #[cfg(feature = "fakes")]
 pub mod fakes;
+pub mod label;
 pub mod ports;
 pub mod sender;
 #[cfg(feature = "fakes")]

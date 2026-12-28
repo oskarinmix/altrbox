@@ -26,6 +26,8 @@ struct Gmail {
     mails: BTreeMap<u32, Mail>,
     trash: Vec<u32>,
     unexpected: Vec<String>,
+    created: Vec<String>,
+    labeled: BTreeMap<u32, String>,
     /// Corta la conexión después de atender tantas órdenes `UID FETCH`.
     cut_after_fetches: Option<u32>,
     /// Mueve los correos y corta sin responder.
@@ -52,6 +54,8 @@ fn gmail(count: u32) -> Shared {
         mails,
         trash: vec![],
         unexpected: vec![],
+        created: vec![],
+        labeled: BTreeMap::new(),
         cut_after_fetches: None,
         cut_during_move: false,
     }))
@@ -100,9 +104,23 @@ fn answer(state: &Shared, command: &str) -> Option<String> {
         ["LIST", ..] => Some(
             "* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n\
              * LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/Todos\"\r\n\
-             * LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Papelera\"\r\n"
+             * LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Papelera\"\r\n\
+             * LIST (\\HasNoChildren) \"/\" \"Env&AO0-os\"\r\n"
                 .into(),
         ),
+        ["CREATE", ..] => {
+            state.created.push(command["CREATE ".len()..].into());
+            Some(String::new())
+        }
+        ["UID", "STORE", set, "+X-GM-LABELS", label] => {
+            state.labeled.extend(uids(set).into_iter().map(|uid| (uid, label.to_owned())));
+            let changed = uids(set).into_iter();
+            Some(
+                changed
+                    .map(|uid| format!("* {uid} FETCH (UID {uid} X-GM-LABELS ())\r\n"))
+                    .collect(),
+            )
+        }
         ["SELECT", "\"[Gmail]/Todos\""] => Some(format!(
             "* {} EXISTS\r\n* OK [UIDVALIDITY {}] .\r\n* OK [UIDNEXT {}] .\r\n",
             state.mails.len(),
@@ -353,5 +371,53 @@ async fn scans_a_large_mailbox() {
     let page = engine.list_senders(senders(GroupBy::Address)).await.unwrap();
     println!("lista de remitentes en {:?}", begin.elapsed());
     assert_eq!(page.total_messages, 50_000);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn labels_what_is_found_or_everything_else() {
+    let mailbox = gmail(1200);
+    let folder = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(FakeSecrets::default());
+    let engine = start(folder.path(), &[("uno@example.test", &mailbox)], &secrets).await;
+    let mut events = engine.subscribe();
+    engine.add_account("uno@example.test", Secret::new("clave")).await.unwrap();
+    synced(&mut events).await;
+    assert_eq!(engine.list_labels(None).await.unwrap(), ["Envíos"]);
+
+    // Asuntos «Aviso N»: todo lo de la tienda que no lleva un 7.
+    let mut request = LabelRequest {
+        account_ids: None,
+        inbox_only: false,
+        since: None,
+        search: Some(MessageSearch { text: "7".into(), exclude: true }),
+        target: LabelTarget::Senders {
+            group_by: GroupBy::Domain,
+            keys: vec!["tienda.test".into()],
+        },
+        label: " envíos ".into(),
+    };
+    let expected: Vec<u32> =
+        (1..=1200).filter(|uid| uid % 4 != 0 && !uid.to_string().contains('7')).collect();
+    assert_eq!(engine.add_label(request.clone()).await.unwrap() as usize, expected.len());
+    {
+        let mut state = mailbox.lock().unwrap();
+        assert!(state.created.is_empty());
+        assert!(state.labeled.keys().copied().eq(expected));
+        assert!(state.labeled.values().all(|label| label == r#"("Env&AO0-os")"#));
+        state.labeled.clear();
+    }
+
+    request.target = LabelTarget::Senders { group_by: GroupBy::Address, keys: vec![BANK.into()] };
+    request.search = None;
+    request.label = "Mi \"banco\"".into();
+    assert_eq!(engine.add_label(request.clone()).await.unwrap(), 300);
+    request.label = "\\Trash".into();
+    assert_eq!(engine.add_label(request).await.unwrap_err().code, ErrorCode::InvalidInput);
+    let state = mailbox.lock().unwrap();
+    assert_eq!(state.created, [r#""Mi \"banco\"""#]);
+    assert!(state.labeled.values().all(|label| label == r#"("Mi \"banco\"")"#));
+    assert!(state.trash.is_empty() && state.unexpected.is_empty() && state.mails.len() == 1200);
+    drop(state);
     engine.shutdown().await;
 }

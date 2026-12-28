@@ -436,6 +436,30 @@ pub struct OperationItem {
     pub state: ItemState,
 }
 
+// ---------- Etiquetas ----------
+
+/// Lo mismo que se puede mandar a la papelera. Etiquetar no mueve ni borra, así que
+/// alcanza también a destacados y protegidos.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelRequest {
+    pub account_ids: Option<Vec<AccountId>>,
+    pub inbox_only: bool,
+    /// Solo los recibidos desde esta fecha.
+    pub since: Option<i64>,
+    pub search: Option<MessageSearch>,
+    pub target: LabelTarget,
+    /// Se crea si no existe.
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum LabelTarget {
+    Senders { group_by: GroupBy, keys: Vec<String> },
+    Messages { ids: Vec<MessageId> },
+}
+
 // ---------- Bajas ----------
 
 #[derive(Debug, Clone, PartialEq, Eq)]

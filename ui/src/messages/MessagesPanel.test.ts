@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, test, vi } from "vitest";
-import type { MessageQuery, TrashSelection } from "../lib/api";
+import type { LabelRequest, MessageQuery, TrashSelection } from "../lib/api";
 import { createMockBackend, sampleMessages } from "../lib/mockBackend";
 import { Session } from "../lib/session.svelte";
 import TestHarness from "./TestHarness.svelte";
@@ -350,4 +350,64 @@ test("«No contiene» marca y manda justo los que no llevan lo escrito", async (
   session.focused = group(NEWS);
   await waitFor(() => expect(rows()).toHaveLength(30));
   expect(mode()).toHaveDisplayValue("Contiene");
+});
+
+const labelRequests = (backend: ReturnType<typeof createMockBackend>) =>
+  backend.calls.filter((c) => c.method === "addLabel").map((c) => c.args[0] as LabelRequest);
+
+test("etiqueta lo marcado con una etiqueta que ya existe y conserva las marcas", async () => {
+  const { backend, user } = await setup();
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  await user.click(boxes()[0]!);
+  await user.click(boxes()[1]!);
+  await user.click(screen.getByRole("button", { name: "Etiquetar" }));
+  const dialog = await screen.findByRole("dialog", { name: "Etiquetar 2 correos" });
+  const names = within(await within(dialog).findByRole("list", { name: "Tus etiquetas" }));
+  expect(names.getAllByRole("button")).toHaveLength(3);
+  await user.type(within(dialog).getByRole("textbox"), "comp");
+  expect(names.getAllByRole("button")).toHaveLength(1);
+  await user.click(names.getByRole("button", { name: "Compras" }));
+  await user.click(within(dialog).getByRole("button", { name: "Etiquetar" }));
+
+  await screen.findByText("«Compras» añadida a 2 correos.");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  const [request] = labelRequests(backend);
+  expect(request).toMatchObject({ label: "Compras", search: null, target: { type: "messages" } });
+  expect(request!.target.type === "messages" && request!.target.ids).toHaveLength(2);
+  expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(2);
+  expect(backend.calls.some((c) => c.method === "previewTrash")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Ocultar aviso" }));
+  expect(screen.queryByText(/añadida a/)).not.toBeInTheDocument();
+});
+
+test("etiqueta con una nueva lo que no lleva el texto; si falla, se puede repetir", async () => {
+  const { backend, user } = await setup();
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Cómo buscar" }), "No contiene");
+  await user.type(finder(), "pedido");
+  await screen.findByText("80 encontrados");
+  backend.failNext("addLabel", "network");
+  for (const result of [/No hay conexión.*puedes repetirlo/, "«Avisos/Zelle» añadida a 80 correos."]) {
+    await user.click(screen.getByRole("button", { name: "Etiquetar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Etiquetar 80 correos" });
+    await within(dialog).findByRole("list");
+    expect(within(dialog).getByRole("button", { name: "Etiquetar" })).toBeDisabled();
+    await user.type(within(dialog).getByRole("textbox"), " Avisos/Zelle ");
+    await user.click(within(dialog).getByRole("button", { name: "Crear y etiquetar" }));
+    await screen.findByText(result);
+  }
+  expect(labelRequests(backend)[1]).toMatchObject({
+    label: "Avisos/Zelle", search: { text: "pedido", exclude: true }, target: { type: "senders", keys: [SHOP] },
+  });
+});
+
+test("sin poder cargar las etiquetas se puede escribir el nombre", async () => {
+  const { backend, user } = await setup();
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  backend.failNext("listLabels", "network");
+  await user.click(screen.getByRole("button", { name: "Etiquetar" }));
+  const dialog = await screen.findByRole("dialog", { name: "Etiquetar 120 correos" });
+  await within(dialog).findByText(/No se pudieron cargar tus etiquetas/);
+  await user.type(within(dialog).getByRole("textbox"), "Zelle{Enter}");
+  await screen.findByText("«Zelle» añadida a 120 correos.");
 });
