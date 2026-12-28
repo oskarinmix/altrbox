@@ -47,6 +47,7 @@ pub fn trash(keys: &[&str], scope: TrashScope) -> TrashSelection {
         account_ids: None,
         inbox_only: false,
         since: None,
+        search: None,
         target: TrashTarget::Senders {
             group_by: GroupBy::Address,
             keys: keys.iter().map(|k| k.to_string()).collect(),
@@ -115,12 +116,49 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
         ("misma fecha", same_date_keeps_arrival_order),
         ("desde una fecha", since_a_date),
         ("sin dominio", addresses_without_domain),
+        ("búsqueda de correos", message_search),
         ("remitentes fijados", pinned_senders),
     ];
     for (name, case) in cases {
         println!("contrato: {name}");
         case(make().as_ref());
     }
+}
+
+/// La búsqueda vale igual para la lista y la papelera: solo se manda lo encontrado.
+fn message_search(store: &dyn Store) {
+    seed(store);
+    let found = |key: Option<&str>, text: &str| -> Vec<String> {
+        let query = MessageQuery {
+            account_ids: None,
+            group_by: GroupBy::Domain,
+            key: key.map(Into::into),
+            inbox_only: false,
+            since: None,
+            search: Some(text.into()),
+            offset: 0,
+            limit: 10,
+        };
+        let page = store.list_messages(&query).unwrap();
+        assert_eq!(page.total as usize, page.messages.len());
+        page.messages.into_iter().map(|m| m.subject).collect()
+    };
+    assert_eq!(found(Some("tienda.com"), " ÚLTIMO "), ["Último día"]);
+    assert_eq!(found(None, "ultimo"), ["Último día"]);
+    assert_eq!(found(None, "b@tienda pedido"), ["Tu pedido 9"]);
+    assert_eq!(found(Some("tienda.com"), "nombre").len(), 5);
+    assert_eq!(found(Some("tienda.com"), "  ").len(), 5);
+    assert!(found(Some("otra.com"), "último").is_empty());
+    assert!(found(None, "último pedido").is_empty());
+
+    let selection = |scope| TrashSelection {
+        search: Some("re".into()),
+        ..trash(&["a@tienda.com", "b@tienda.com"], scope)
+    };
+    // «Rebajas» por el asunto; el resto por «Nombre».
+    assert_eq!(uids(store, &selection(TrashScope::All)).len(), 5);
+    let only = TrashSelection { search: Some("rebajas".into()), ..selection(TrashScope::All) };
+    assert_eq!(uids(store, &only), [1]);
 }
 
 /// Las direcciones sin dominio se juntan, pero no se despliegan: su clave se confundiría.
@@ -152,6 +190,7 @@ fn since_a_date(store: &dyn Store) {
         key: None,
         inbox_only: false,
         since,
+        search: None,
         offset: 0,
         limit: 10,
     };
@@ -299,6 +338,7 @@ fn search_sort_and_paging(store: &dyn Store) {
         key: Some("a@tienda.com".into()),
         inbox_only: false,
         since: None,
+        search: None,
         offset: 1,
         limit: 2,
     };
@@ -315,6 +355,7 @@ fn batches(store: &dyn Store) {
         key: Some("b@tienda.com".into()),
         inbox_only: false,
         since: None,
+        search: None,
         offset: 0,
         limit: 10,
     });
@@ -403,6 +444,7 @@ fn trash_selection(store: &dyn Store) {
             key: Some(a[0].into()),
             inbox_only: false,
             since: None,
+            search: None,
             offset: 0,
             limit: 1,
         })
@@ -413,6 +455,7 @@ fn trash_selection(store: &dyn Store) {
         account_ids: None,
         inbox_only: false,
         since: None,
+        search: None,
         target: TrashTarget::Messages { ids: vec![flagged] },
     };
     assert_eq!(uids(store, &picked), [3]);

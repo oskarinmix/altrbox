@@ -23,7 +23,7 @@ function setup(
   // `props`: la propiedad `target` chocaría con la opción de montaje del mismo nombre.
   render(TrashDialog, {
     props: {
-      backend, accounts: sampleAccounts(), accountIds: null, inboxOnly: false, since: null,
+      backend, accounts: sampleAccounts(), accountIds: null, inboxOnly: false, since: null, search: null,
       target, onclose, ondone,
     },
   });
@@ -123,7 +123,7 @@ test("sin marcar la casilla se mandan todos menos los recibos", async () => {
 test("si todos parecen recibos hay que marcar la casilla", async () => {
   const backend = createMockBackend();
   const { messages } = await backend.listMessages({
-    accountIds: null, groupBy: "address", key: SHOP, inboxOnly: false, since: null, offset: 0, limit: 200,
+    accountIds: null, groupBy: "address", key: SHOP, inboxOnly: false, since: null, search: null, offset: 0, limit: 200,
   });
   const ids = messages.filter((m) => m.transactional).map((m) => m.id);
   const { user, ondone } = setup([], backend, { type: "messages", ids });

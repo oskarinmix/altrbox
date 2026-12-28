@@ -89,7 +89,7 @@ test("al cambiar la revisión recarga y conserva las casillas de los que siguen"
   await user.click(boxes()[110]!);
   // Otra vía borra el segundo correo marcado.
   const preview = await backend.previewTrash({
-    accountIds: null, inboxOnly: false, since: null, target: { type: "messages", ids: [list.messages[1]!.id] },
+    accountIds: null, inboxOnly: false, since: null, search: null, target: { type: "messages", ids: [list.messages[1]!.id] },
   });
   await backend.confirmTrash(preview.previewId, true);
   await waitFor(() => expect(rows()).toHaveLength(119));
@@ -226,4 +226,46 @@ test("una dirección dentro de un dominio se pide y se borra por dirección", as
   await screen.findByText(/Total: 29 correos/);
   const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
   expect(selection.target).toMatchObject({ groupBy: "address", keys: [NEWS] });
+});
+
+const finder = () => screen.getByRole("searchbox", { name: "Buscar en estos correos" });
+
+test("busca dentro del grupo y manda solo lo encontrado", async () => {
+  const { backend, session, group, user } = await setup();
+  session.selected = [group(NEWS)];
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  await user.click(boxes()[0]!);
+  await user.type(finder(), "PEDIDO");
+  // Mientras no se vea el resultado, no se puede mandar el grupo entero.
+  await user.click(boxes()[0]!);
+  expect(screen.getByRole("button", { name: /papelera/ })).toBeDisabled();
+  await screen.findByText("40 encontrados");
+  expect(rows()).toHaveLength(40);
+  expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
+  expect(lists(backend).at(-1)).toMatchObject({ key: SHOP, search: "PEDIDO", offset: 0 });
+  expect(screen.getByRole("heading")).toHaveTextContent("Tienda Ejemplo");
+
+  await user.click(screen.getByRole("button", { name: "Mandar lo encontrado a la papelera" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Solo los que contienen «PEDIDO»");
+  await waitFor(() => expect(backend.calls.some((c) => c.method === "previewTrash")).toBe(true));
+  const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(selection).toMatchObject({ search: "PEDIDO", target: { type: "senders", keys: [SHOP] } });
+  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+  await user.clear(finder());
+  await user.type(finder(), "nada de esto");
+  await screen.findByText("Ningún correo coincide con la búsqueda.");
+  expect(screen.getByRole("button", { name: /papelera/ })).toBeDisabled();
+});
+
+test("al cambiar de remitente se quita el filtro", async () => {
+  const { backend, session, group, user } = await setup();
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  await user.type(finder(), "pedido");
+  await screen.findByText("40 encontrados");
+  session.focused = group(NEWS);
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  expect(finder()).toHaveValue("");
+  expect(lists(backend).at(-1)).toMatchObject({ key: NEWS, search: null });
 });

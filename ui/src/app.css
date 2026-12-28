@@ -31,6 +31,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.danger { color: var(--danger); border-color: currentColor; }
 button:disabled { opacity: 0.5; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.search { position: relative; flex: 1; min-width: 0; color: var(--muted); }
+.search svg { position: absolute; left: 10px; top: 8px; pointer-events: none; }
+.search input { width: 100%; padding-left: 34px; color: var(--text); }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
 .warning { color: var(--warning); }

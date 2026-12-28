@@ -16,11 +16,15 @@
   let total = $state(0);
   let loading = $state(false);
   let failure = $state<string | null>(null);
+  /** Lo escrito, y lo que ya se aplica a la lista. */
+  let term = $state("");
+  let search = $state("");
   const checked = new SvelteSet<number>();
   let reading = $state.raw<MessageRow | null>(null);
   let scroller = $state<HTMLDivElement>();
   let latest = 0;
   let shown: string | null = null;
+  let filtered = "";
 
   type Scope = Omit<TrashSelection, "target">;
   type Senders = { groupBy: GroupBy; keys: string[] };
@@ -38,8 +42,12 @@
   const view = $derived(
     source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.scope]),
   );
+  /** Con filtro, todo se refiere a la lista que se ve, no a los remitentes marcados. */
+  const filtering = $derived(source !== undefined && search !== "");
+  /** Aún no se ve el resultado de lo escrito: la acción caería sobre otros correos. */
+  const settling = $derived(term.trim() !== search || (filtering && loading && rows.length === 0));
   const chosen = $derived(
-    session.selected.length > 0 ? session.selected : session.focused ? [session.focused] : [],
+    session.selected.length > 0 && !filtering ? session.selected : session.focused ? [session.focused] : [],
   );
   const chosenCount = $derived(chosen.reduce((sum, group) => sum + group.count, 0));
   const unsubscribable = $derived(chosen.filter((group) => group.canUnsubscribe));
@@ -48,13 +56,13 @@
   const nameOf = (entry: SenderEntry) =>
     (entry.parent === undefined && entry.subgroups.length === 0 && entry.name) || entry.key || "Remitente desconocido";
   const title = $derived.by(() => {
-    if (session.selected.length > 0)
+    if (session.selected.length > 0 && !filtering)
       return `${formatCount(chosen.length)} ${chosen.length === 1 ? "remitente" : "remitentes"} · ${formatCount(chosenCount)} correos`;
     return session.focused ? nameOf(session.focused) : "Hoy";
   });
 
   const query = (offset: number) => ({
-    ...session.scope, ...source!, offset, limit: PAGE,
+    ...session.scope, ...source!, search: search || null, offset, limit: PAGE,
   });
   const merge = (current: MessageRow[], next: MessageRow[]) => {
     const ids = new Set(current.map((row) => row.id));
@@ -113,10 +121,15 @@
 
   $effect(() => {
     const current = view;
+    const text = search;
     void session.revision;
     untrack(() => {
-      if (current !== shown) {
+      const moved = current !== shown;
+      if (moved || text !== filtered) {
         shown = current;
+        filtered = text;
+        // El filtro es de la lista en la que se escribió.
+        if (moved) term = search = filtered = "";
         rows = [];
         total = 0;
         checked.clear();
@@ -130,6 +143,13 @@
     });
   });
 
+  $effect(() => {
+    const value = term.trim();
+    if (value === untrack(() => search)) return;
+    const timer = setTimeout(() => (search = value), 200);
+    return () => clearTimeout(timer);
+  });
+
   function onscroll() {
     const box = scroller!;
     if (!failure && box.scrollHeight - box.scrollTop - box.clientHeight < 200 && box.scrollTop > 0) void more();
@@ -138,6 +158,7 @@
   function openTrash() {
     trash = {
       ...session.scope,
+      search: reading || checked.size > 0 ? null : search || null,
       // Con un correo abierto la acción es solo sobre él.
       target: reading
         ? { type: "messages", ids: [reading.id] }
@@ -154,7 +175,7 @@
       reading = null;
       return;
     }
-    session.selected = [];
+    if (!filtering) session.selected = [];
     checked.clear();
   }
 
@@ -182,7 +203,11 @@
     <header>
       <div>
         <h2>{title}</h2>
-        {#if chosen.length === 0}
+        {#if filtering}
+          <p class="muted num" role="status">
+            {#if !settling}{formatCount(total)} {total === 1 ? "encontrado" : "encontrados"}{:else}Buscando…{/if}
+          </p>
+        {:else if chosen.length === 0}
           <p class="muted num">{formatCount(total)} {total === 1 ? "correo" : "correos"} en Recibidos</p>
         {:else if session.selected.length === 0}
           <p class="muted num">{formatCount(chosenCount)} correos</p>
@@ -194,14 +219,20 @@
         {#if session.today && session.focused}
           <button onclick={() => (session.focused = null)}><Icon name="calendar" /> Ver todo lo de hoy</button>
         {/if}
-        <button class="danger" onclick={openTrash} disabled={!reading && checked.size === 0 && chosen.length === 0}>
+        <button class="danger" onclick={openTrash} disabled={!reading && checked.size === 0 && (chosen.length === 0 || settling || (filtering && total === 0))}>
           <Icon name="trash" />
-          {reading ? "Mandar este a la papelera" : checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : "A la papelera"}
+          {reading ? "Mandar este a la papelera" : checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : filtering ? "Mandar lo encontrado a la papelera" : "A la papelera"}
         </button>
         {#if unsubscribable.length > 0}
-          <button onclick={() => (unsubscribe = { ...session.scope, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> Darse de baja</button>
+          <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> Darse de baja</button>
         {/if}
       </div>
+      {#if source && !reading}
+        <span class="search">
+          <Icon name="search" />
+          <input type="search" bind:value={term} placeholder="Buscar por asunto o remitente" aria-label="Buscar en estos correos" />
+        </span>
+      {/if}
     </header>
 
     <div class="body">
@@ -238,7 +269,7 @@
             <p class="state muted">Cargando…</p>
           {:else if rows.length === 0}
             <p class="state muted">
-              {everyone ? "No queda nada de hoy en Recibidos." : "No quedan correos de este remitente."}
+              {filtering ? "Ningún correo coincide con la búsqueda." : everyone ? "No queda nada de hoy en Recibidos." : "No quedan correos de este remitente."}
             </p>
           {:else if rows.length < total}
             <p class="state"><button onclick={more}>Cargar más</button></p>
@@ -279,6 +310,7 @@
   .panel { display: flex; flex-direction: column; height: 100%; }
   .empty { text-wrap: balance; display: grid; place-content: center; justify-items: center; height: 100%; padding: 24px; text-align: center; }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  header .search { flex-basis: 100%; }
   h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 0; }
   .actions { display: flex; gap: 8px; }

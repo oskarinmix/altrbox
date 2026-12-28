@@ -55,6 +55,8 @@ export interface MessageQuery {
   key: string | null;
   inboxOnly: boolean;
   since: number | null;
+  /** Solo los que contienen todas estas palabras en el asunto o el remitente. */
+  search: string | null;
   offset: number;
   limit: number;
 }
@@ -95,6 +97,7 @@ export interface TrashSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
   since: number | null;
+  search: string | null;
   target: TrashTarget;
 }
 export interface TrashPreview {

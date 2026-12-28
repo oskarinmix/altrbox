@@ -290,6 +290,7 @@ async fn two_accounts_from_scan_to_trash() {
             key: Some(BANK.into()),
             inbox_only: false,
             since: None,
+            search: None,
             offset: 0,
             limit: 1,
         })

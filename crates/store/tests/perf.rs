@@ -115,6 +115,7 @@ fn fifty_thousand_messages_stay_responsive() {
         account_ids: None,
         inbox_only: false,
         since: None,
+        search: None,
         target: TrashTarget::Senders {
             group_by: GroupBy::Address,
             keys,

@@ -379,9 +379,6 @@
   .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .toolbar { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-bottom: 1px solid var(--border); }
   .top { display: flex; gap: 12px; }
-  .search { position: relative; flex: 1; min-width: 0; color: var(--muted); }
-  .search :global(svg) { position: absolute; left: 10px; top: 8px; pointer-events: none; }
-  .search input { width: 100%; padding-left: 34px; color: var(--text); }
   .ascending :global(svg) { transform: rotate(180deg); }
   .segments { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .segments label { min-height: 28px; padding: 0 12px; cursor: pointer; }

@@ -85,6 +85,12 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       .filter((m) => (!inboxOnly || m.inInbox) && (since === null || m.date >= since))
       .sort((a, b) => b.date - a.date || b.id - a.id);
   };
+  const finder = (search: string | null) => {
+    const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300\u0301\u0308]/g, "");
+    const words = fold(search ?? "").split(/\s+/).filter(Boolean);
+    return (m: MessageRow) =>
+      words.every((word) => fold(`${m.subject}\n${m.name ?? ""}\n${m.address}`).includes(word));
+  };
   const setState = (id: number, change: Partial<Operation>) => {
     const saved = operations.get(id);
     if (!saved) throw appError("not_found");
@@ -175,7 +181,8 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     },
     async listMessages(q) {
       const all = visible(q.accountIds, q.inboxOnly, q.since)
-        .filter((m) => q.key === null || keyOf(m.address, q.groupBy) === q.key);
+        .filter((m) => q.key === null || keyOf(m.address, q.groupBy) === q.key)
+        .filter(finder(q.search));
       return { messages: all.slice(q.offset, q.offset + q.limit), total: all.length };
     },
     async openMessage(messageId) {
@@ -193,9 +200,9 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     },
     loadRemoteImages: async () =>
       `<p>Con imágenes</p><img alt="Foto" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">`,
-    async previewTrash({ accountIds, inboxOnly, since, target }) {
+    async previewTrash({ accountIds, inboxOnly, since, search, target }) {
       const seen = new Map<string, number>();
-      const chosen = visible(accountIds, inboxOnly, since).filter((m) => {
+      const chosen = visible(accountIds, inboxOnly, since).filter(finder(search)).filter((m) => {
         if (target.type === "messages") return target.ids.includes(m.id);
         const key = keyOf(m.address, target.groupBy);
         if (!target.keys.includes(key)) return false;

@@ -214,6 +214,8 @@ pub struct MessageQuery {
     pub inbox_only: bool,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
+    /// Solo los que contienen todas estas palabras en el asunto o el remitente.
+    pub search: Option<String>,
     pub offset: u32,
     pub limit: u32,
 }
@@ -314,6 +316,8 @@ pub struct TrashSelection {
     pub inbox_only: bool,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
+    /// Solo los que contienen todas estas palabras en el asunto o el remitente.
+    pub search: Option<String>,
     pub target: TrashTarget,
 }
 

@@ -113,6 +113,7 @@ impl Engine {
                     account_ids: None,
                     inbox_only: false,
                     since: None,
+                    search: None,
                     target: TrashTarget::Messages { ids: frozen.ids.clone() },
                 })?;
                 if visible.messages.len() != frozen.ids.len()

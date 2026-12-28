@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::types::SenderGroup;
+use crate::types::{MessageRow, SenderGroup};
 
 const PERSONAL_DOMAINS: &[&str] = &[
     "gmail.com",
@@ -108,6 +108,31 @@ pub fn looks_transactional(subject: &str) -> bool {
     let subject = subject.to_lowercase();
     TRANSACTIONAL_PHRASES.iter().any(|p| subject.contains(p))
         || subject.split(|c: char| !c.is_alphanumeric()).any(|w| TRANSACTIONAL_WORDS.contains(&w))
+}
+
+/// En minúsculas y sin tildes, para comparar.
+fn fold(text: &str) -> String {
+    let plain = |c| match c {
+        'á' | 'à' => 'a',
+        'é' | 'è' => 'e',
+        'í' => 'i',
+        'ó' | 'ò' => 'o',
+        'ú' | 'ü' => 'u',
+        other => other,
+    };
+    text.to_lowercase().chars().map(plain).collect()
+}
+
+/// Correos que contienen todas las palabras, sin distinguir mayúsculas ni tildes. Vacío: todos.
+pub fn message_filter(search: Option<&str>) -> impl Fn(&MessageRow) -> bool {
+    let words: Vec<String> = search.unwrap_or_default().split_whitespace().map(fold).collect();
+    move |row| {
+        words.is_empty() || {
+            let name = row.name.as_deref().unwrap_or("");
+            let text = fold(&format!("{}\n{name}\n{}", row.subject, row.address));
+            words.iter().all(|word| text.contains(word))
+        }
+    }
 }
 
 /// Reparte los grupos por dirección, ya ordenados, dentro de los dominios que reúnen varias.

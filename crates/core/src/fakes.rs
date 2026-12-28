@@ -550,10 +550,12 @@ impl Store for FakeStore {
     }
     fn list_messages(&self, q: &MessageQuery) -> Result<MessagePage> {
         let d = self.0.lock().unwrap();
+        let found = sender::message_filter(q.search.as_deref());
         let rows: Vec<_> = d
             .visible(q.account_ids.as_deref(), q.inbox_only, q.since)
             .into_iter()
             .filter(|m| q.key.as_ref().is_none_or(|key| key_of(&m.row.address, q.group_by) == *key))
+            .filter(|m| found(&m.row))
             .map(|m| m.row.clone())
             .collect();
         Ok(MessagePage { total: rows.len() as u32, messages: page(rows, q.offset, q.limit) })
@@ -577,7 +579,11 @@ impl Store for FakeStore {
         let d = self.0.lock().unwrap();
         let mut out = TrashTargets::default();
         let mut seen_per_key: HashMap<String, u32> = HashMap::new();
+        let found = sender::message_filter(s.search.as_deref());
         for m in d.visible(s.account_ids.as_deref(), s.inbox_only, s.since) {
+            if !found(&m.row) {
+                continue;
+            }
             let chosen = match &s.target {
                 TrashTarget::Messages { ids } => ids.contains(&m.row.id),
                 TrashTarget::Senders { group_by, keys, scope, .. } => {

@@ -28,7 +28,7 @@ test("la papelera simulada oculta, deshace y ejecuta", async () => {
   const count = async () => (await backend.listSenders(query)).totalMessages;
   const total = await count();
   const selection = {
-    accountIds: null, inboxOnly: false, since: null,
+    accountIds: null, inboxOnly: false, since: null, search: null,
     target: { type: "messages", ids: [2] },
   } as const;
   const preview = async () =>

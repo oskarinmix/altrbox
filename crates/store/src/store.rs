@@ -334,9 +334,11 @@ impl Store for SqliteStore {
         let inner = self.lock()?;
         let visible =
             load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only, query.since)?;
+        let found = sender::message_filter(query.search.as_deref());
         let rows: Vec<_> = visible
             .into_iter()
             .filter(|m| query.key.as_ref().is_none_or(|key| group_key(m, query.group_by) == *key))
+            .filter(|m| found(&m.row))
             .map(|m| m.row)
             .collect();
         Ok(MessagePage {
@@ -436,7 +438,8 @@ impl Store for SqliteStore {
             TrashTarget::Messages { ids } => Some(ids.iter().copied().collect()),
             TrashTarget::Senders { .. } => None,
         };
-        for message in visible {
+        let found = sender::message_filter(selection.search.as_deref());
+        for message in visible.into_iter().filter(|m| found(&m.row)) {
             let chosen = match &selection.target {
                 TrashTarget::Messages { .. } => {
                     wanted_ids.as_ref().is_some_and(|ids| ids.contains(&message.row.id))
