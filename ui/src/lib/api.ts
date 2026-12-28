@@ -48,6 +48,11 @@ export interface SenderPage {
   totalMessages: number;
 }
 
+/** Correos con todas estas palabras en el asunto o el remitente; con `exclude`, los demás. */
+export interface MessageSearch {
+  text: string;
+  exclude: boolean;
+}
 export interface MessageQuery {
   accountIds: number[] | null;
   groupBy: GroupBy;
@@ -55,8 +60,7 @@ export interface MessageQuery {
   key: string | null;
   inboxOnly: boolean;
   since: number | null;
-  /** Solo los que contienen todas estas palabras en el asunto o el remitente. */
-  search: string | null;
+  search: MessageSearch | null;
   offset: number;
   limit: number;
 }
@@ -97,7 +101,7 @@ export interface TrashSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
   since: number | null;
-  search: string | null;
+  search: MessageSearch | null;
   target: TrashTarget;
 }
 export interface TrashPreview {

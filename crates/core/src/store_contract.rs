@@ -128,14 +128,15 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
 /// La búsqueda vale igual para la lista y la papelera: solo se manda lo encontrado.
 fn message_search(store: &dyn Store) {
     seed(store);
-    let found = |key: Option<&str>, text: &str| -> Vec<String> {
+    let words = |text: &str, exclude| Some(MessageSearch { text: text.into(), exclude });
+    let list = |key: Option<&str>, search| -> Vec<String> {
         let query = MessageQuery {
             account_ids: None,
             group_by: GroupBy::Domain,
             key: key.map(Into::into),
             inbox_only: false,
             since: None,
-            search: Some(text.into()),
+            search,
             offset: 0,
             limit: 10,
         };
@@ -143,6 +144,7 @@ fn message_search(store: &dyn Store) {
         assert_eq!(page.total as usize, page.messages.len());
         page.messages.into_iter().map(|m| m.subject).collect()
     };
+    let found = |key, text| list(key, words(text, false));
     assert_eq!(found(Some("tienda.com"), " ÚLTIMO "), ["Último día"]);
     assert_eq!(found(None, "ultimo"), ["Último día"]);
     assert_eq!(found(None, "b@tienda pedido"), ["Tu pedido 9"]);
@@ -151,14 +153,27 @@ fn message_search(store: &dyn Store) {
     assert!(found(Some("otra.com"), "último").is_empty());
     assert!(found(None, "último pedido").is_empty());
 
+    // Al revés: exactamente los que la búsqueda normal deja fuera.
+    let others = |key, text| list(key, words(text, true));
+    let rest = others(Some("tienda.com"), "ULTIMO");
+    assert_eq!(rest.len(), 4);
+    assert!(!rest.contains(&"Último día".to_owned()));
+    assert_eq!(others(Some("tienda.com"), "último pedido").len(), 5);
+    assert!(others(Some("tienda.com"), "nombre").is_empty());
+    assert_eq!(others(Some("tienda.com"), "  ").len(), 5);
+
     let selection = |scope| TrashSelection {
-        search: Some("re".into()),
+        search: words("re", false),
         ..trash(&["a@tienda.com", "b@tienda.com"], scope)
     };
     // «Rebajas» por el asunto; el resto por «Nombre».
     assert_eq!(uids(store, &selection(TrashScope::All)).len(), 5);
-    let only = TrashSelection { search: Some("rebajas".into()), ..selection(TrashScope::All) };
+    let only = TrashSelection { search: words("rebajas", false), ..selection(TrashScope::All) };
     assert_eq!(uids(store, &only), [1]);
+    let others = TrashSelection { search: words("rebajas", true), ..selection(TrashScope::All) };
+    let targets = store.select_trash_targets(&others).unwrap().messages;
+    assert_eq!(targets.len(), 4);
+    assert!(targets.iter().all(|m| !m.subject.contains("Rebajas")));
 }
 
 /// Las direcciones sin dominio se juntan, pero no se despliegan: su clave se confundiría.

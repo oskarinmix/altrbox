@@ -203,6 +203,17 @@ pub struct SenderPage {
     pub total_messages: u32,
 }
 
+/// Correos con todas estas palabras en el asunto o el remitente, o justo los demás.
+/// Va en una pieza: perder `exclude` mandaría a la papelera lo contrario de lo pedido.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageSearch {
+    /// Sin palabras no se filtra nada, tampoco con `exclude`.
+    pub text: String,
+    /// Los que no las contienen todas.
+    pub exclude: bool,
+}
+
 /// Siempre del más nuevo al más viejo.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -214,8 +225,7 @@ pub struct MessageQuery {
     pub inbox_only: bool,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
-    /// Solo los que contienen todas estas palabras en el asunto o el remitente.
-    pub search: Option<String>,
+    pub search: Option<MessageSearch>,
     pub offset: u32,
     pub limit: u32,
 }
@@ -316,8 +326,7 @@ pub struct TrashSelection {
     pub inbox_only: bool,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
-    /// Solo los que contienen todas estas palabras en el asunto o el remitente.
-    pub search: Option<String>,
+    pub search: Option<MessageSearch>,
     pub target: TrashTarget,
 }
 

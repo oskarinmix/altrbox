@@ -550,7 +550,7 @@ impl Store for FakeStore {
     }
     fn list_messages(&self, q: &MessageQuery) -> Result<MessagePage> {
         let d = self.0.lock().unwrap();
-        let found = sender::message_filter(q.search.as_deref());
+        let found = sender::message_filter(q.search.as_ref());
         let rows: Vec<_> = d
             .visible(q.account_ids.as_deref(), q.inbox_only, q.since)
             .into_iter()
@@ -579,7 +579,7 @@ impl Store for FakeStore {
         let d = self.0.lock().unwrap();
         let mut out = TrashTargets::default();
         let mut seen_per_key: HashMap<String, u32> = HashMap::new();
-        let found = sender::message_filter(s.search.as_deref());
+        let found = sender::message_filter(s.search.as_ref());
         for m in d.visible(s.account_ids.as_deref(), s.inbox_only, s.since) {
             if !found(&m.row) {
                 continue;

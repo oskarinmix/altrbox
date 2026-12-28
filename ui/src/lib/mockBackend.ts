@@ -1,5 +1,5 @@
 import type {
-  Account, AppError, Backend, EngineEvent, ErrorCode, MessageRow, Operation, SenderGroup, SenderQuery,
+  Account, AppError, Backend, EngineEvent, ErrorCode, MessageRow, MessageSearch, Operation, SenderGroup, SenderQuery,
   TrashPreview, UnsubscribePreview, UnsubscribeResult,
 } from "./api";
 
@@ -85,11 +85,12 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       .filter((m) => (!inboxOnly || m.inInbox) && (since === null || m.date >= since))
       .sort((a, b) => b.date - a.date || b.id - a.id);
   };
-  const finder = (search: string | null) => {
+  const finder = (search: MessageSearch | null) => {
     const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300\u0301\u0308]/g, "");
-    const words = fold(search ?? "").split(/\s+/).filter(Boolean);
+    const words = fold(search?.text ?? "").split(/\s+/).filter(Boolean);
     return (m: MessageRow) =>
-      words.every((word) => fold(`${m.subject}\n${m.name ?? ""}\n${m.address}`).includes(word));
+      words.length === 0 ||
+      words.every((word) => fold(`${m.subject}\n${m.name ?? ""}\n${m.address}`).includes(word)) !== search!.exclude;
   };
   const setState = (id: number, change: Partial<Operation>) => {
     const saved = operations.get(id);

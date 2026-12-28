@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import type { GroupBy, MessageRow, TrashSelection } from "../lib/api";
+  import type { GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
   import { errorText, formatCount, formatDate, formatTime } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
@@ -20,6 +20,10 @@
   /** Lo escrito, y lo que ya se aplica a la lista. */
   let term = $state("");
   let search = $state("");
+  /** Al revés: los que no llevan lo escrito. */
+  let exclude = $state(false);
+  /** Es otro objeto cada vez que cambia lo que se busca. */
+  const filter = $derived<MessageSearch | null>(search ? { text: search, exclude } : null);
   const checked = new SvelteSet<number>();
   /** Destacados que «Marcar todos» dejó sin marcar. */
   let starred = $state(0);
@@ -28,7 +32,7 @@
   let scroller = $state<HTMLDivElement>();
   let latest = 0;
   let shown: string | null = null;
-  let filtered = "";
+  let filtered: MessageSearch | null = null;
 
   type Scope = Omit<TrashSelection, "target">;
   type Senders = { groupBy: GroupBy; keys: string[] };
@@ -47,7 +51,7 @@
     source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.scope]),
   );
   /** Con filtro, todo se refiere a la lista que se ve, no a los remitentes marcados. */
-  const filtering = $derived(source !== undefined && search !== "");
+  const filtering = $derived(source !== undefined && filter !== null);
   /** Aún no se ve el resultado de lo escrito: la acción caería sobre otros correos. */
   const settling = $derived(term.trim() !== search || (filtering && loading && rows.length === 0));
   const chosen = $derived(
@@ -69,7 +73,7 @@
   const subject = (row: MessageRow) => row.subject || t("(no subject)", "(sin asunto)");
 
   const query = (offset: number) => ({
-    ...session.scope, ...source!, search: search || null, offset, limit: PAGE,
+    ...session.scope, ...source!, search: filter, offset, limit: PAGE,
   });
   const merge = (current: MessageRow[], next: MessageRow[]) => {
     const ids = new Set(current.map((row) => row.id));
@@ -93,17 +97,17 @@
 
   /** Los destacados no: lo marcado uno a uno se manda aunque esté destacado. */
   async function markAll() {
-    const [list, text] = [view, search];
+    const [list, wanted] = [view, filter];
     marking = true;
     failure = null;
     try {
       const all = rows.length < total ? await everything() : rows;
-      if (list !== view || text !== search) return;
+      if (list !== view || wanted !== filter) return;
       const plain = all.filter((row) => !row.flagged);
       for (const row of plain) checked.add(row.id);
       starred = all.filter((row) => row.flagged && !checked.has(row.id)).length;
     } catch (error) {
-      if (list === view && text === search) failure = errorText(error);
+      if (list === view && wanted === filter) failure = errorText(error);
     } finally {
       marking = false;
     }
@@ -171,15 +175,19 @@
 
   $effect(() => {
     const current = view;
-    const text = search;
+    const wanted = filter;
     void session.revision;
     untrack(() => {
       const moved = current !== shown;
-      if (moved || text !== filtered) {
+      if (moved || wanted !== filtered) {
         shown = current;
-        filtered = text;
+        filtered = wanted;
         // El filtro es de la lista en la que se escribió.
-        if (moved) term = search = filtered = "";
+        if (moved) {
+          term = search = "";
+          exclude = false;
+          filtered = null;
+        }
         rows = [];
         total = 0;
         unmark();
@@ -208,7 +216,7 @@
   function openTrash() {
     trash = {
       ...session.scope,
-      search: reading || checked.size > 0 ? null : search || null,
+      search: reading || checked.size > 0 ? null : filter,
       // Con un correo abierto la acción es solo sobre él.
       target: reading
         ? { type: "messages", ids: [reading.id] }
@@ -279,6 +287,10 @@
       </div>
       {#if source && !reading}
         <div class="find">
+          <select bind:value={exclude} aria-label={t("How to search", "Cómo buscar")}>
+            <option value={false}>{t("Contains", "Contiene")}</option>
+            <option value={true}>{t("Does not contain", "No contiene")}</option>
+          </select>
           <span class="search">
             <Icon name="search" />
             <input type="search" bind:value={term} placeholder={t("Search by subject or sender", "Buscar por asunto o remitente")} aria-label={t("Search these emails", "Buscar en estos correos")} />

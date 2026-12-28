@@ -81,7 +81,7 @@ Cada etapa termina en una aplicación que se puede usar. Las etapas 2 y 3 tendr�
 - Un remitente, un dominio o una dirección de un dominio se puede fijar: sale primero con cualquier orden. Fijar no protege.
 - Las cuentas se añaden, reconectan, quitan y eligen en "Ajustes". Si solo se ve una de varias, la barra superior lo indica.
 - "Actualizar" muestra que está trabajando, la hora de la última vez que terminó y el motivo si falla.
-- La lista de correos de un grupo se filtra por palabras del asunto o el remitente. Con filtro, "A la papelera" manda solo lo encontrado; lo aplica el almacén. El texto de los correos no se busca, porque no se guarda. "Marcar todos" abarca la lista entera, también lo no cargado, y deja fuera los destacados.
+- La lista de correos de un grupo se filtra por palabras del asunto o el remitente: los que las contienen todas o, con "No contiene", justo los demás. Con filtro, "A la papelera" manda solo lo encontrado; lo aplica el almacén. El texto de los correos no se busca, porque no se guarda. "Marcar todos" abarca la lista entera, también lo no cargado, y deja fuera los destacados.
 - La pestaña "Hoy" muestra lo recibido desde la medianoche local que sigue en Recibidos, leído o no, agrupado igual. Sin remitente elegido, la derecha lista los correos de todos. Sus acciones de papelera llevan ese límite de fecha en la propia selección, que aplica el almacén: nunca alcanzan correos anteriores.
 - La lista aparece y crece mientras se analiza el buzón, empezando por los correos más nuevos.
 

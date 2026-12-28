@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import type { Account, AppError, Backend, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
+  import type { Account, AppError, Backend, MessageSearch, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
   import { errorText, formatCount, formatSize } from "../lib/format";
   import { t } from "../lib/locale.svelte";
 
@@ -14,8 +14,8 @@
     inboxOnly: boolean;
     /** Con fecha, solo se mandan los de hoy. */
     since: number | null;
-    /** Con texto, solo se manda lo encontrado. */
-    search: string | null;
+    /** Con filtro, solo se manda lo encontrado. */
+    search: MessageSearch | null;
     target: Target;
     onclose: () => void;
     /** La operación quedó creada. */
@@ -124,7 +124,13 @@
 
   {#if target.type === "senders"}
     {#if since !== null}<p>{t("Only today's emails that are still in your inbox. Older mail is not touched.", "Solo los correos de hoy que siguen en Recibidos. Lo anterior no se toca.")}</p>{/if}
-    {#if search}<p>{t(`Only those containing “${search}”. The rest of the group is not touched.`, `Solo los que contienen «${search}». El resto del grupo no se toca.`)}</p>{/if}
+    {#if search}
+      <p>
+        {search.exclude
+          ? t(`Only those without “${search.text}” in the subject or sender. The ones that have it are not touched.`, `Solo los que no llevan «${search.text}» en el asunto o el remitente. Los que lo llevan no se tocan.`)
+          : t(`Only those containing “${search.text}”. The rest of the group is not touched.`, `Solo los que contienen «${search.text}». El resto del grupo no se toca.`)}
+      </p>
+    {/if}
     <fieldset disabled={confirming}>
       <legend>{t("Which emails", "Qué correos")}</legend>
       <label><input type="radio" value="all" bind:group={scopeType} /> {t("All", "Todos")}</label>

@@ -242,7 +242,7 @@ test("busca dentro del grupo y manda solo lo encontrado", async () => {
   await screen.findByText("40 encontrados");
   expect(rows()).toHaveLength(40);
   expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
-  expect(lists(backend).at(-1)).toMatchObject({ key: SHOP, search: "PEDIDO", offset: 0 });
+  expect(lists(backend).at(-1)).toMatchObject({ key: SHOP, search: { text: "PEDIDO", exclude: false }, offset: 0 });
   expect(screen.getByRole("heading")).toHaveTextContent("Tienda Ejemplo");
 
   await user.click(screen.getByRole("button", { name: "Mandar lo encontrado a la papelera" }));
@@ -250,7 +250,7 @@ test("busca dentro del grupo y manda solo lo encontrado", async () => {
   expect(dialog).toHaveTextContent("Solo los que contienen «PEDIDO»");
   await waitFor(() => expect(backend.calls.some((c) => c.method === "previewTrash")).toBe(true));
   const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
-  expect(selection).toMatchObject({ search: "PEDIDO", target: { type: "senders", keys: [SHOP] } });
+  expect(selection).toMatchObject({ search: { text: "PEDIDO", exclude: false }, target: { type: "senders", keys: [SHOP] } });
   await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
 
   await user.clear(finder());
@@ -313,4 +313,41 @@ test("en «Hoy», sin grupo elegido, lo encontrado se puede marcar y mandar", as
   await user.type(screen.getByRole("searchbox"), word);
   await user.click(await screen.findByRole("button", { name: "Marcar todo lo encontrado" }));
   expect(await screen.findByRole("button", { name: /^Mandar \d+ a la papelera$/ })).toBeEnabled();
+});
+
+test("«No contiene» marca y manda justo los que no llevan lo escrito", async () => {
+  const { backend, session, group, user } = await setup();
+  const mode = () => screen.getByRole("combobox", { name: "Cómo buscar" });
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  // Sin nada escrito no filtra.
+  await user.selectOptions(mode(), "No contiene");
+  expect(rows()).toHaveLength(100);
+  await user.selectOptions(mode(), "Contiene");
+  await user.type(finder(), "pedido");
+  await screen.findByText("40 encontrados");
+  await user.click(screen.getByRole("button", { name: "Marcar todo lo encontrado" }));
+
+  // Al dar la vuelta al filtro, lo marcado antes ya no vale.
+  await user.selectOptions(mode(), "No contiene");
+  await screen.findByText("80 encontrados");
+  expect(rows().some((row) => /pedido/i.test(row.textContent!))).toBe(false);
+  expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
+
+  const others = sampleMessages().filter((m) => m.address === SHOP && !/pedido/i.test(m.subject) && !m.flagged);
+  await user.click(screen.getByRole("button", { name: "Marcar todo lo encontrado" }));
+  await screen.findByRole("button", { name: `Mandar ${others.length} a la papelera` });
+  await user.click(screen.getByRole("button", { name: "Desmarcar" }));
+
+  await user.click(screen.getByRole("button", { name: "Mandar lo encontrado a la papelera" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Solo los que no llevan «pedido»");
+  await within(dialog).findByText(new RegExp(`Total: ${others.length} correos`));
+  const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(selection.search).toEqual({ text: "pedido", exclude: true });
+  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+  // Otro remitente empieza sin filtro y en «Contiene».
+  session.focused = group(NEWS);
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  expect(mode()).toHaveDisplayValue("Contiene");
 });

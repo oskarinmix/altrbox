@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::types::{MessageRow, SenderGroup};
+use crate::types::{MessageRow, MessageSearch, SenderGroup};
 
 const PERSONAL_DOMAINS: &[&str] = &[
     "gmail.com",
@@ -120,17 +120,22 @@ fn fold(text: &str) -> String {
         'ú' | 'ü' => 'u',
         other => other,
     };
-    text.to_lowercase().chars().map(plain).collect()
+    // Algunos correos traen la tilde como un carácter aparte.
+    let accent = |c: &char| matches!(c, '\u{300}' | '\u{301}' | '\u{308}');
+    text.to_lowercase().chars().filter(|c| !accent(c)).map(plain).collect()
 }
 
-/// Correos que contienen todas las palabras, sin distinguir mayúsculas ni tildes. Vacío: todos.
-pub fn message_filter(search: Option<&str>) -> impl Fn(&MessageRow) -> bool {
-    let words: Vec<String> = search.unwrap_or_default().split_whitespace().map(fold).collect();
+/// Correos que contienen todas las palabras, o los demás si `exclude`. No distingue mayúsculas
+/// ni tildes. Sin palabras: todos.
+pub fn message_filter(search: Option<&MessageSearch>) -> impl Fn(&MessageRow) -> bool {
+    let exclude = search.is_some_and(|s| s.exclude);
+    let text = search.map_or("", |s| s.text.as_str());
+    let words: Vec<String> = text.split_whitespace().map(fold).collect();
     move |row| {
         words.is_empty() || {
             let name = row.name.as_deref().unwrap_or("");
             let text = fold(&format!("{}\n{name}\n{}", row.subject, row.address));
-            words.iter().all(|word| text.contains(word))
+            words.iter().all(|word| text.contains(word)) != exclude
         }
     }
 }
@@ -169,6 +174,11 @@ mod tests {
         assert_eq!(domain_key("b@tienda.co.uk"), "tienda.co.uk");
         assert_eq!(domain_key("ana@gmail.com"), "ana@gmail.com");
         assert_eq!(domain_key(""), "");
+    }
+
+    #[test]
+    fn folds_accents_written_as_separate_characters() {
+        assert_eq!(fold("U\u{301}ltimo ENVI\u{301}O"), fold("último envío"));
     }
 
     #[test]
