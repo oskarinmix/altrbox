@@ -115,6 +115,7 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
         ("misma fecha", same_date_keeps_arrival_order),
         ("desde una fecha", since_a_date),
         ("sin dominio", addresses_without_domain),
+        ("remitentes fijados", pinned_senders),
     ];
     for (name, case) in cases {
         println!("contrato: {name}");
@@ -335,8 +336,10 @@ fn batches(store: &dyn Store) {
 
 fn flags_and_missing(store: &dyn Store) {
     let (one, two) = seed(store);
-    let flags = RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: false };
-    store.update_flags(one, &[flags]).unwrap();
+    let flags = RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: false, outgoing: false };
+    assert_eq!(store.update_flags(one, &[flags]).unwrap(), 1);
+    // Repetirlo no cambia nada.
+    assert_eq!(store.update_flags(one, &[flags]).unwrap(), 0);
     let unread = store.list_senders(&senders(GroupBy::Address)).unwrap().groups[0].unread;
     assert_eq!(unread, 3);
     // Fuera del rango no se toca nada.
@@ -344,6 +347,34 @@ fn flags_and_missing(store: &dyn Store) {
     assert_eq!(total(store), 4);
     assert_eq!(store.remove_missing(two, 1, 10, &[]).unwrap(), 1);
     assert_eq!(total(store), 3);
+    // Uno que resulta ser enviado deja de estar en la lista.
+    let sent = RemoteFlags { outgoing: true, ..flags };
+    assert_eq!(store.update_flags(one, &[sent]).unwrap(), 1);
+    assert_eq!(total(store), 2);
+}
+
+/// Lo fijado va primero en cualquier orden, también dentro de su dominio.
+fn pinned_senders(store: &dyn Store) {
+    let (one, _) = seed(store);
+    store.save_batch(one, &[message(9, "c@otra.com", "Hola", 60)], &SyncState::default()).unwrap();
+    let keys = |by, descending| -> Vec<String> {
+        let page = store.list_senders(&SenderQuery { descending, ..senders(by) }).unwrap();
+        page.groups.into_iter().map(|g| g.key).collect()
+    };
+    store.set_pinned("b@tienda.com", true).unwrap();
+    store.set_pinned("b@tienda.com", true).unwrap();
+    assert_eq!(keys(GroupBy::Address, true), ["b@tienda.com", "a@tienda.com", "c@otra.com"]);
+    assert_eq!(keys(GroupBy::Address, false), ["b@tienda.com", "c@otra.com", "a@tienda.com"]);
+
+    store.set_pinned("otra.com", true).unwrap();
+    let page = store.list_senders(&senders(GroupBy::Domain)).unwrap();
+    let pins: Vec<_> = page.groups.iter().map(|g| (g.key.as_str(), g.pinned)).collect();
+    assert_eq!(pins, [("otra.com", true), ("tienda.com", false)]);
+    let inside: Vec<_> = page.groups[1].subgroups.iter().map(|g| g.key.as_str()).collect();
+    assert_eq!(inside, ["b@tienda.com", "a@tienda.com"]);
+
+    store.set_pinned("b@tienda.com", false).unwrap();
+    assert_eq!(keys(GroupBy::Address, true)[0], "a@tienda.com");
 }
 
 fn trash_selection(store: &dyn Store) {
@@ -357,7 +388,10 @@ fn trash_selection(store: &dyn Store) {
     assert!(uids(store, &trash(&[], TrashScope::All)).is_empty());
 
     store
-        .update_flags(one, &[RemoteFlags { uid: 3, seen: true, flagged: true, in_inbox: true }])
+        .update_flags(
+            one,
+            &[RemoteFlags { uid: 3, seen: true, flagged: true, in_inbox: true, outgoing: false }],
+        )
         .unwrap();
     let targets = store.select_trash_targets(&only_one).unwrap();
     assert_eq!((targets.messages.len(), targets.skipped_flagged), (2, 1));
@@ -428,7 +462,10 @@ fn ineligible_items(store: &dyn Store) {
     let (op, _) = operation(store, &selection);
     store.set_protected(&["b@tienda.com".into()], true).unwrap();
     store
-        .update_flags(one, &[RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: true }])
+        .update_flags(
+            one,
+            &[RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: true, outgoing: false }],
+        )
         .unwrap();
     assert_eq!(store.skip_ineligible_items(op.id).unwrap(), 2);
     assert_eq!(store.pending_items(op.id).unwrap().len(), 3);

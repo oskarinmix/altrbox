@@ -182,7 +182,10 @@ async fn fetch_headers_reads_everything() {
         "Authentication-Results: mx.google.com; dkim=pass\r\n\r\n",
     );
     let mut reply = String::new();
-    for (uid, labels) in [(1, "\\Inbox \\Sent"), (2, "\\Sent"), (3, "\\Draft")] {
+    // Gmail manda las etiquetas del sistema entre comillas y con la barra doble.
+    for (uid, labels) in
+        [(1, r#""\\Inbox" "\\Sent" "Mis \"cosas\"""#), (2, r#""\\Sent" Inbox"#), (3, r"\Draft")]
+    {
         reply.push_str(&format!(
             "* {uid} FETCH (UID {uid} X-GM-MSGID 90000000000000000{uid} X-GM-LABELS ({labels}) FLAGS (\\Seen \\Flagged) INTERNALDATE \" 1-Jan-1970 02:00:00 +0200\" RFC822.SIZE 345 BODY[HEADER.FIELDS ({FIELDS})] {{{}}}\r\n{headers})\r\n",
             headers.len(),
@@ -191,7 +194,7 @@ async fn fetch_headers_reads_everything() {
     reply.push_str("{tag} OK cabeceras\r\n");
     let (mut mail, mail_task) = session(true, &[
         ("UID FETCH 1:4 (UID X-GM-MSGID X-GM-LABELS FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID AUTHENTICATION-RESULTS)])", &reply),
-        ("UID FETCH 1 (UID X-GM-LABELS FLAGS)", "* 1 FETCH (UID 1 FLAGS (\\Flagged) X-GM-LABELS (\\Inbox))\r\n{tag} OK indicadores\r\n"),
+        ("UID FETCH 1 (UID X-GM-LABELS FLAGS)", "* 1 FETCH (UID 1 FLAGS (\\Flagged) X-GM-LABELS (\"\\\\Inbox\"))\r\n{tag} OK indicadores\r\n"),
     ]).await;
     let messages = mail.fetch_headers(&[1, 2, 3, 4]).await.unwrap();
     assert_eq!(messages.len(), 3);
@@ -219,7 +222,7 @@ async fn fetch_headers_reads_everything() {
     assert!(messages[1..].iter().all(|message| message.outgoing && !message.in_inbox));
     assert_eq!(
         mail.fetch_flags(&[1]).await.unwrap(),
-        vec![RemoteFlags { uid: 1, seen: false, flagged: true, in_inbox: true },]
+        vec![RemoteFlags { uid: 1, seen: false, flagged: true, in_inbox: true, outgoing: false },]
     );
     drop(mail);
     mail_task.await.unwrap();

@@ -121,6 +121,11 @@ pub async fn set_sender_protected(
 }
 
 #[tauri::command]
+pub async fn set_sender_pinned(engine: App<'_>, key: String, is_pinned: bool) -> Result<()> {
+    engine.set_sender_pinned(key, is_pinned).await
+}
+
+#[tauri::command]
 pub async fn open_external(app: AppHandle, url: String) -> Result<()> {
     let url = external_url(&url)?;
     app.opener()

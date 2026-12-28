@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import type { GroupBy, MessageRow, TrashSelection } from "../lib/api";
   import { errorText, formatCount, formatDate, formatTime } from "../lib/format";
+  import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import UnsubscribeDialog from "../unsubscribe/UnsubscribeDialog.svelte";
   import Reader from "./Reader.svelte";
@@ -173,6 +174,7 @@
 
 {#if chosen.length === 0 && !session.today}
   <div class="empty muted">
+    <Icon name="mail" size={40} />
     <p>Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.</p>
   </div>
 {:else}
@@ -190,13 +192,14 @@
       </div>
       <div class="actions">
         {#if session.today && session.focused}
-          <button onclick={() => (session.focused = null)}>Ver todo lo de hoy</button>
+          <button onclick={() => (session.focused = null)}><Icon name="calendar" /> Ver todo lo de hoy</button>
         {/if}
         <button class="danger" onclick={openTrash} disabled={!reading && checked.size === 0 && chosen.length === 0}>
+          <Icon name="trash" />
           {reading ? "Mandar este a la papelera" : checked.size > 0 ? `Mandar ${formatCount(checked.size)} a la papelera` : "A la papelera"}
         </button>
         {#if unsubscribable.length > 0}
-          <button onclick={() => (unsubscribe = { ...session.scope, ...session.sendersOf(unsubscribable) })}>Darse de baja</button>
+          <button onclick={() => (unsubscribe = { ...session.scope, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> Darse de baja</button>
         {/if}
       </div>
     </header>
@@ -219,8 +222,8 @@
                 <button data-id={row.id} onclick={() => (reading = row)}>
                   {#if everyone}<span class="from">{row.name || row.address || "Remitente desconocido"}</span>{/if}
                   <span class={["subject", { unread: !row.seen }]}>{row.subject || "(sin asunto)"}</span>
-                  {#if row.transactional}<span class="warning" role="img" aria-label="Parece un recibo, pedido o código" title="Parece un recibo, pedido o código">⚠</span>{/if}
-                  {#if row.flagged}<span class="warning" role="img" aria-label="Destacado" title="Destacado">★</span>{/if}
+                  {#if row.transactional}<span class="warning" role="img" aria-label="Parece un recibo, pedido o código" title="Parece un recibo, pedido o código"><Icon name="warning" size={14} /></span>{/if}
+                  {#if row.flagged}<span class="warning" role="img" aria-label="Destacado" title="Destacado"><Icon name="star" size={14} filled /></span>{/if}
                   <span class="date muted num">{session.today ? formatTime(row.date) : formatDate(row.date)}</span>
                 </button>
               </li>
@@ -274,7 +277,7 @@
 
 <style>
   .panel { display: flex; flex-direction: column; height: 100%; }
-  .empty { display: grid; place-items: center; height: 100%; padding: 24px; text-align: center; }
+  .empty { text-wrap: balance; display: grid; place-content: center; justify-items: center; height: 100%; padding: 24px; text-align: center; }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
   h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 0; }

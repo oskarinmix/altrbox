@@ -15,6 +15,8 @@ export interface MockOptions {
   messages?: MessageRow[];
   /** Milisegundos entre confirmar y ejecutar. */
   undoMs?: number;
+  /** Milisegundos que dura una sincronización. */
+  syncMs?: number;
 }
 
 export function sampleAccounts(): Account[] {
@@ -61,6 +63,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   const failures = new Map<string, ErrorCode>();
   const calls: MockBackend["calls"] = [];
   const protectedSenders = new Set<string>();
+  const pinned = new Set<string>();
   const requested = new Map<string, number>();
   const trashPreviews = new Map<string, { ids: number[]; withoutReceipts: number[] }>();
   const unsubscribePreviews = new Map<string, UnsubscribePreview>();
@@ -103,7 +106,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     for (const m of visible(q.accountIds, q.inboxOnly, q.since)) {
       const key = keyOf(m.address, q.groupBy);
       const g = found.get(key) ?? {
-        key, name: m.name, addresses: [], count: 0, unread: 0, sizeBytes: 0, lastDate: m.date,
+        key, pinned: pinned.has(key), name: m.name, addresses: [], count: 0, unread: 0, sizeBytes: 0, lastDate: m.date,
         canUnsubscribe: m.address.endsWith(".example"), transactional: false, protected: false,
         unsubscribeRequestedAt: null, perAccount: [], subgroups: [],
       };
@@ -129,7 +132,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       lastDate: (a: SenderGroup, b: SenderGroup) => a.lastDate - b.lastDate,
       name: (a: SenderGroup, b: SenderGroup) => (a.name ?? a.key).localeCompare(b.name ?? b.key),
     }[q.sort];
-    return list.sort((a, b) => (q.descending ? -1 : 1) * compare(a, b) || a.key.localeCompare(b.key));
+    return list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (q.descending ? -1 : 1) * compare(a, b) || a.key.localeCompare(b.key));
   };
 
   const api: Backend = {
@@ -150,7 +153,12 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       messages = messages.filter((m) => m.accountId !== accountId);
       emit({ type: "sendersChanged" });
     },
-    syncNow: async () => {},
+    async syncNow() {
+      const status = (running: boolean) =>
+        accounts.forEach(({ id }) => emit({ type: "syncStatus", accountId: id, running, error: null }));
+      status(true);
+      setTimeout(() => status(false), options.syncMs ?? 1500);
+    },
     async listSenders(query) {
       const all = groups(query);
       const page = all.slice(query.offset, query.offset + query.limit);
@@ -293,6 +301,11 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     },
     async setSenderProtected(addresses, isProtected) {
       addresses.forEach((a) => (isProtected ? protectedSenders.add(a) : protectedSenders.delete(a)));
+      emit({ type: "sendersChanged" });
+    },
+    async setSenderPinned(key, isPinned) {
+      if (isPinned) pinned.add(key);
+      else pinned.delete(key);
       emit({ type: "sendersChanged" });
     },
     openExternal: async () => {},

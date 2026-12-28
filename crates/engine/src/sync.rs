@@ -17,20 +17,40 @@ impl Engine {
         Ok(())
     }
 
+    /// Con `None` repite el estado actual, para quien se perdió el aviso anterior.
+    fn sync_status(
+        &self,
+        id: AccountId,
+        locks: &AccountLocks,
+        change: Option<bool>,
+        error: Option<ErrorCode>,
+    ) {
+        // Se avisa con el candado puesto para que los avisos salgan en orden.
+        let mut running = locks.running.lock().expect("estado de sincronización");
+        *running = change.unwrap_or(*running);
+        self.emit(EngineEvent::SyncStatus { account_id: id, running: *running, error });
+    }
+
     /// Si ya hay una en curso no añade otra: solo adelanta su próximo reintento.
     pub(super) fn schedule_sync(&self, id: AccountId) {
         self.launch(move |engine| async move {
             let locks = engine.locks(id).await;
             let Ok(_sync) = locks.sync.try_lock() else {
                 locks.wake.notify_one();
+                engine.sync_status(id, &locks, None, None);
                 return;
             };
             let base = engine.inner.config.retry_base.min(MAX_BACKOFF);
             let mut pause = base;
             while !engine.stopped() {
                 let started = Instant::now();
+                engine.sync_status(id, &locks, Some(true), None);
                 let result = engine.sync_account(id, &locks).await;
-                engine.note_auth(id, result.as_ref().err().map(|err| err.code)).await;
+                let code = result.as_ref().err().map(|err| err.code);
+                engine.note_auth(id, code).await;
+                // Un buzón que cambió se vuelve a analizar enseguida: no es un fallo.
+                let shown = code.filter(|code| *code != ErrorCode::UidValidityChanged);
+                engine.sync_status(id, &locks, Some(false), shown);
                 match result {
                     Err(err) if err.is_retryable() || err.code == ErrorCode::UidValidityChanged => {
                         // Un corte tras un buen rato de avance no alarga las esperas.
@@ -158,13 +178,16 @@ impl Engine {
         let last_full = *locks.full_check.lock().expect("última revisión");
         let full = last_full.is_none_or(|at| at.elapsed() >= FULL_CHECK);
         let first = if full { checked } else { checked.max(new.saturating_sub(RECENT)) };
-        for uids in present[first.min(new)..new].chunks(batch_size) {
+        // De lo más nuevo a lo más viejo, como el primer análisis.
+        for uids in present[first.min(new)..new].rchunks(batch_size) {
             if self.stopped() {
                 return Ok(());
             }
             turn = self.next_turn(id, locks, turn, &saved).await?;
             let flags = session.fetch_flags(uids).await?;
-            self.store(move |store| store.update_flags(id, &flags)).await?;
+            if self.store(move |store| store.update_flags(id, &flags)).await? > 0 {
+                self.emit(EngineEvent::SendersChanged);
+            }
         }
         if full {
             *locks.full_check.lock().expect("última revisión") = Some(Instant::now());

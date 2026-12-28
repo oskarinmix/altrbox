@@ -222,6 +222,7 @@ impl MailSession for FakeSession {
                     seen: m.seen,
                     flagged: m.flagged,
                     in_inbox: m.in_inbox,
+                    outgoing: m.outgoing,
                 })
                 .collect())
         })
@@ -276,6 +277,7 @@ struct Data {
     operations: BTreeMap<OperationId, SavedOperation>,
     unsubscribed: HashMap<(AccountId, String), i64>,
     protected: BTreeSet<String>,
+    pinned: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -329,6 +331,7 @@ impl Data {
         for m in self.visible(q.account_ids.as_deref(), q.inbox_only, q.since) {
             let key = key_of(&m.row.address, by);
             let g = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
+                pinned: self.pinned.contains(&key),
                 key,
                 name: m.row.name.clone(),
                 addresses: vec![],
@@ -372,7 +375,7 @@ impl Data {
                 SenderSort::Name => name(a).cmp(&name(b)),
             };
             let order = if q.descending { order.reverse() } else { order };
-            order.then_with(|| a.key.cmp(&b.key))
+            b.pinned.cmp(&a.pinned).then(order).then_with(|| a.key.cmp(&b.key))
         });
         groups
     }
@@ -495,14 +498,22 @@ impl Store for FakeStore {
         d.sync.insert(id, *state);
         Ok(())
     }
-    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<()> {
+    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<u32> {
         let mut d = self.0.lock().unwrap();
-        for m in d.messages.values_mut().filter(|m| m.row.account_id == id) {
-            if let Some(f) = flags.iter().find(|f| f.uid == m.row.uid) {
-                (m.row.seen, m.row.flagged, m.row.in_inbox) = (f.seen, f.flagged, f.in_inbox);
+        let mut changed = 0;
+        d.messages.retain(|_, m| {
+            let Some(f) = flags.iter().find(|f| m.row.account_id == id && f.uid == m.row.uid)
+            else {
+                return true;
+            };
+            let new = (f.seen, f.flagged, f.in_inbox);
+            if f.outgoing || (m.row.seen, m.row.flagged, m.row.in_inbox) != new {
+                changed += 1;
             }
-        }
-        Ok(())
+            (m.row.seen, m.row.flagged, m.row.in_inbox) = new;
+            !f.outgoing
+        });
+        Ok(changed)
     }
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32> {
         let mut d = self.0.lock().unwrap();
@@ -740,6 +751,15 @@ impl Store for FakeStore {
             } else {
                 d.protected.remove(address);
             }
+        }
+        Ok(())
+    }
+    fn set_pinned(&self, key: &str, pinned: bool) -> Result<()> {
+        let mut d = self.0.lock().unwrap();
+        if pinned {
+            d.pinned.insert(key.to_owned());
+        } else {
+            d.pinned.remove(key);
         }
         Ok(())
     }

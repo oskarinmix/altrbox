@@ -70,7 +70,8 @@ pub trait Store: Send + Sync {
     fn sync_state(&self, id: AccountId) -> Result<SyncState>;
     /// Guarda lote y avance en una transacción. Ignora los `outgoing`. Repetirlo no duplica.
     fn save_batch(&self, id: AccountId, batch: &[RemoteMessage], state: &SyncState) -> Result<()>;
-    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<()>;
+    /// Borra los `outgoing`. Devuelve cuántos correos cambiaron.
+    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<u32>;
     /// Borra los guardados en `first..=last` que no estén en `present`.
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32>;
     /// Tras cambiar UIDVALIDITY: borra correos y avance. Los elementos pendientes de la cuenta
@@ -115,4 +116,6 @@ pub trait Store: Send + Sync {
     ) -> Result<Vec<UnsubscribeSource>>;
     fn record_unsubscribe(&self, result: &UnsubscribeResult, at: i64) -> Result<()>;
     fn set_protected(&self, addresses: &[String], protected: bool) -> Result<()>;
+    /// `key`: dirección o dominio. Cada una se fija por separado.
+    fn set_pinned(&self, key: &str, pinned: bool) -> Result<()>;
 }

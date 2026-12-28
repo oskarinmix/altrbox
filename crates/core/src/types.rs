@@ -112,6 +112,8 @@ pub struct RemoteFlags {
     pub seen: bool,
     pub flagged: bool,
     pub in_inbox: bool,
+    /// Enviado o borrador fuera de Recibidos: no se guarda.
+    pub outgoing: bool,
 }
 
 /// Avance de una cuenta. El análisis va de `highest_uid` hacia abajo.
@@ -176,6 +178,8 @@ pub struct SenderGroup {
     pub can_unsubscribe: bool,
     /// Algún correo parece recibo, factura, pedido o código.
     pub transactional: bool,
+    /// Fijado arriba de la lista, sea cual sea el orden.
+    pub pinned: bool,
     /// Alguna de sus direcciones está protegida.
     pub protected: bool,
     pub unsubscribe_requested_at: Option<i64>,
@@ -485,10 +489,26 @@ pub struct UnsubscribeResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum EngineEvent {
-    SyncProgress { account_id: AccountId, analyzed: u32, total: u32, finished: bool },
+    SyncProgress {
+        account_id: AccountId,
+        analyzed: u32,
+        total: u32,
+        finished: bool,
+    },
+    /// `error`: por qué terminó la última. Los cortes de red se reintentan solos.
+    SyncStatus {
+        account_id: AccountId,
+        running: bool,
+        error: Option<ErrorCode>,
+    },
     SendersChanged,
-    OperationChanged { operation: Operation },
-    AccountStatusChanged { account_id: AccountId, status: AccountStatus },
+    OperationChanged {
+        operation: Operation,
+    },
+    AccountStatusChanged {
+        account_id: AccountId,
+        status: AccountStatus,
+    },
 }
 
 use crate::error::ErrorCode;

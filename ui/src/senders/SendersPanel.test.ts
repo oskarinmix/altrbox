@@ -64,7 +64,7 @@ test("muestra los datos de cada remitente y nada marcado", async () => {
   expect(bank.getByText("2 MB")).toBeInTheDocument();
   expect(bank.getByText(/15 ene/)).toBeInTheDocument();
   expect(bank.getByRole("img", { name: /recibos/ })).toBeInTheDocument();
-  expect(bank.getByRole("button", { name: /^Dejar de proteger/ })).toHaveTextContent("🔒");
+  expect(bank.getByRole("button", { name: /^Dejar de proteger/ })).toBeInTheDocument();
   const shop = within(row("n@tienda.example"));
   expect(shop.getByText("baja")).toBeInTheDocument();
   expect(shop.getByText(/^baja solicitada \d/)).toBeInTheDocument();
@@ -407,4 +407,19 @@ test("«Hoy» pide solo lo recibido desde medianoche y limpia la selección", as
   session.showToday(false);
   await found("3 direcciones");
   expect(queries(backend).at(-1)).toMatchObject({ inboxOnly: false, since: null });
+});
+
+test("lo fijado sube arriba, con cualquier orden", async () => {
+  const { backend, user } = await setup(createMockBackend({ messages: shop() }));
+  await found("luis@gmail.com");
+  const pin = (address: string) => within(row(address)).getByRole("button", { name: /fijar/i });
+  expect(addresses()[0]).toBe("alertas@tienda.test");
+  await user.click(pin("luis@gmail.com"));
+  await waitFor(() => expect(addresses()[0]).toBe("luis@gmail.com"));
+  expect(backend.calls.filter((c) => c.method === "setSenderPinned").at(-1)!.args).toEqual(["luis@gmail.com", true]);
+  await user.click(screen.getByRole("button", { name: /^Descendente/ }));
+  await waitFor(() => expect(addresses().slice(0, 2)).toEqual(["luis@gmail.com", "hola@banco.test"]));
+  expect(pin("luis@gmail.com")).toHaveAccessibleName(/^Dejar de fijar/);
+  await user.click(pin("luis@gmail.com"));
+  await waitFor(() => expect(addresses()[0]).toBe("hola@banco.test"));
 });

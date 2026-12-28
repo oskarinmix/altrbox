@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import type { Account, Backend, EngineEvent, GroupBy, SenderGroup, SenderQuery } from "./api";
+import type { Account, Backend, EngineEvent, ErrorCode, GroupBy, SenderGroup, SenderQuery } from "./api";
 
 /** Una fila de remitentes: un grupo, o una dirección dentro de su dominio. */
 export type SenderEntry = SenderGroup & {
@@ -27,6 +27,8 @@ export class Session {
   /** Sube cada vez que hay que volver a pedir listas. */
   revision = $state(0);
   progress = $state<Record<number, { analyzed: number; total: number; finished: boolean }>>({});
+  /** Última sincronización de cada cuenta. `finishedAt`: la última que terminó bien. */
+  syncs = $state<Record<number, { running: boolean; error: ErrorCode | null; finishedAt: number | null }>>({});
 
   constructor(readonly backend: Backend) {}
 
@@ -90,6 +92,14 @@ export class Session {
     if (event.type === "syncProgress") {
       const { accountId, analyzed, total, finished } = event;
       this.progress = { ...this.progress, [accountId]: { analyzed, total, finished } };
+    }
+    if (event.type === "syncStatus") {
+      const { accountId, running, error } = event;
+      const finishedAt = running || error ? (this.syncs[accountId]?.finishedAt ?? null) : Date.now() / 1000;
+      this.syncs = { ...this.syncs, [accountId]: { running, error, finishedAt } };
+      // Un análisis cortado deja de mostrarse en marcha hasta que se reanude.
+      const progress = this.progress[accountId];
+      if (!running && progress) this.progress = { ...this.progress, [accountId]: { ...progress, finished: true } };
     }
     if (event.type === "accountStatusChanged")
       this.accounts = this.accounts.map((a) =>

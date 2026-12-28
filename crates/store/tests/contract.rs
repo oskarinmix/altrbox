@@ -57,6 +57,29 @@ fn opening_twice_keeps_schema_and_data() {
 }
 
 #[test]
+fn first_schema_is_upgraded_and_keeps_its_data() {
+    let (dir, store) = temp_store();
+    let path = dir.path().join("grust.sqlite");
+    let account = store.add_account(&new_account("uno@gmail.com")).unwrap();
+    let batch = [message(1, "a@tienda.com", "Hola", 10), message(2, "a@tienda.com", "Hola", 20)];
+    store.save_batch(account.id, &batch, &SyncState::default()).unwrap();
+    store
+        .save_batch(account.id, &[message(3, "b@otra.com", "Hola", 5)], &SyncState::default())
+        .unwrap();
+    store.set_protected(&["b@otra.com".into()], true).unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TABLE pinned_senders; PRAGMA user_version = 1;").unwrap();
+    drop(conn);
+
+    SqliteStore::open(&path).unwrap().set_pinned("b@otra.com", true).unwrap();
+    let page = SqliteStore::open(&path).unwrap().list_senders(&senders(GroupBy::Address)).unwrap();
+    assert_eq!(page.total_messages, 3);
+    let first = &page.groups[0];
+    assert_eq!((first.key.as_str(), first.pinned, first.protected), ("b@otra.com", true, true));
+}
+
+#[test]
 fn newer_schema_is_rejected_without_touching_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("grust.sqlite");

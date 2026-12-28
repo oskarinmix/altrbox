@@ -58,7 +58,7 @@ Cada etapa termina en una aplicación que se puede usar. Las etapas 2 y 3 tendr�
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ Cuenta: [Todas ▾]   Buscar remitente [__________]   Analizando 62 % ▓▓▓░ │
+│ [Todo el correo] [Hoy]        Analizando 62 % ▓▓▓░  [⟳ Actualizar]  [⚙]  │
 ├──────────────────────────────────────┬───────────────────────────────────┤
 │ Agrupar: (•) Remitente ( ) Dominio   │ Tienda Ejemplo · 812 correos      │
 │ Orden: [Cantidad ▾]                  │ [A la papelera ▾]  [Darse de baja]│
@@ -78,6 +78,9 @@ Cada etapa termina en una aplicación que se puede usar. Las etapas 2 y 3 tendr�
 - **[propuesta]** Se agrupa por dirección exacta. La vista por dominio une, por ejemplo, `news@tienda.com` y `ofertas@tienda.com`. Los dominios de correo personal, como `gmail.com`, nunca se unen.
 - Cada dominio con más de una dirección se despliega para verlas como subgrupos (`alertas@tienda.com`, `info@tienda.com`). Se marcan, protegen y borran por separado. Marcar el dominio equivale a marcar todas; quitar una deja las demás.
 - **[propuesta]** Cuenta todo el correo, también el archivado, con un interruptor "Solo recibidos". No incluye spam, papelera, borradores ni enviados.
+- Un remitente, un dominio o una dirección de un dominio se puede fijar: sale primero con cualquier orden. Fijar no protege.
+- Las cuentas se añaden, reconectan, quitan y eligen en "Ajustes". Si solo se ve una de varias, la barra superior lo indica.
+- "Actualizar" muestra que está trabajando, la hora de la última vez que terminó y el motivo si falla.
 - La pestaña "Hoy" muestra lo recibido desde la medianoche local que sigue en Recibidos, leído o no, agrupado igual. Sin remitente elegido, la derecha lista los correos de todos. Sus acciones de papelera llevan ese límite de fecha en la propia selección, que aplica el almacén: nunca alcanzan correos anteriores.
 - La lista aparece y crece mientras se analiza el buzón, empezando por los correos más nuevos.
 

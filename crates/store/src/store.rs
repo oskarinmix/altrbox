@@ -228,29 +228,38 @@ impl Store for SqliteStore {
         Ok(())
     }
 
-    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<()> {
+    fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<u32> {
         let mut inner = self.lock()?;
         let tx = inner.conn.transaction().map_err(storage)?;
+        let mut changed = 0;
         {
             let mut stmt = tx
                 .prepare(
                     "UPDATE messages SET seen = ?1, flagged = ?2, in_inbox = ?3
-                     WHERE account_id = ?4 AND uid = ?5",
+                     WHERE account_id = ?4 AND uid = ?5
+                       AND (seen, flagged, in_inbox) <> (?1, ?2, ?3)",
                 )
                 .map_err(storage)?;
+            let mut remove = tx
+                .prepare("DELETE FROM messages WHERE account_id = ?1 AND uid = ?2")
+                .map_err(storage)?;
             for flag in flags {
-                stmt.execute(params![
-                    i64::from(flag.seen),
-                    i64::from(flag.flagged),
-                    i64::from(flag.in_inbox),
-                    id,
-                    flag.uid
-                ])
+                changed += if flag.outgoing {
+                    remove.execute(params![id, flag.uid])
+                } else {
+                    stmt.execute(params![
+                        i64::from(flag.seen),
+                        i64::from(flag.flagged),
+                        i64::from(flag.in_inbox),
+                        id,
+                        flag.uid
+                    ])
+                }
                 .map_err(storage)?;
             }
         }
         tx.commit().map_err(storage)?;
-        Ok(())
+        Ok(changed as u32)
     }
 
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32> {
@@ -296,10 +305,13 @@ impl Store for SqliteStore {
         let inner = self.lock()?;
         let visible =
             load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only, query.since)?;
-        let protected = load_protected(&inner.conn)?;
+        let marks = Marks {
+            protected: load_protected(&inner.conn)?,
+            pinned: load_set(&inner.conn, "SELECT key FROM pinned_senders")?,
+        };
         let unsubscribed = load_unsubscribes(&inner.conn)?;
         drop(inner);
-        let group = |by| sorted_groups(&visible, &protected, &unsubscribed, query, by);
+        let group = |by| sorted_groups(&visible, &marks, &unsubscribed, query, by);
         let mut groups = group(query.group_by);
         if let Some(text) =
             query.search.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
@@ -689,12 +701,28 @@ impl Store for SqliteStore {
         tx.commit().map_err(storage)?;
         Ok(())
     }
+
+    fn set_pinned(&self, key: &str, pinned: bool) -> Result<()> {
+        let sql = if pinned {
+            "INSERT OR IGNORE INTO pinned_senders (key) VALUES (?1)"
+        } else {
+            "DELETE FROM pinned_senders WHERE key = ?1"
+        };
+        self.lock()?.conn.execute(sql, [key]).map_err(storage)?;
+        Ok(())
+    }
+}
+
+/// Lo que el usuario marcó en los remitentes.
+struct Marks {
+    protected: BTreeSet<String>,
+    pinned: BTreeSet<String>,
 }
 
 /// Sin aplicar la búsqueda.
 fn sorted_groups(
     visible: &[Visible],
-    protected: &BTreeSet<String>,
+    marks: &Marks,
     unsubscribed: &HashMap<(AccountId, String), i64>,
     query: &SenderQuery,
     by: GroupBy,
@@ -703,6 +731,7 @@ fn sorted_groups(
     for message in visible {
         let key = group_key(message, by);
         let group = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
+            pinned: marks.pinned.contains(&key),
             key,
             name: message.row.name.clone(),
             addresses: vec![],
@@ -722,7 +751,7 @@ fn sorted_groups(
         group.size_bytes += u64::from(message.row.size);
         group.can_unsubscribe |= message.unsubscribe.is_some();
         group.transactional |= message.row.transactional;
-        group.protected |= protected.contains(&message.row.address);
+        group.protected |= marks.protected.contains(&message.row.address);
         group.unsubscribe_requested_at = group
             .unsubscribe_requested_at
             .max(unsubscribed.get(&(message.row.account_id, message.row.address.clone())).copied());
@@ -746,7 +775,7 @@ fn sorted_groups(
             SenderSort::Name => name(a).cmp(&name(b)),
         };
         let order = if query.descending { order.reverse() } else { order };
-        order.then_with(|| a.key.cmp(&b.key))
+        b.pinned.cmp(&a.pinned).then(order).then_with(|| a.key.cmp(&b.key))
     });
     groups
 }
@@ -792,7 +821,11 @@ fn load_visible(
 }
 
 fn load_protected(conn: &Connection) -> Result<BTreeSet<String>> {
-    let mut stmt = conn.prepare("SELECT address FROM protected_senders").map_err(storage)?;
+    load_set(conn, "SELECT address FROM protected_senders")
+}
+
+fn load_set(conn: &Connection, sql: &str) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare(sql).map_err(storage)?;
     let rows = stmt.query_map([], |row| row.get(0)).map_err(storage)?;
     rows.collect::<rusqlite::Result<BTreeSet<_>>>().map_err(storage)
 }

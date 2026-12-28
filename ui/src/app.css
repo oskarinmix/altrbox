@@ -24,6 +24,9 @@ button, select, input:not([type="checkbox"], [type="radio"]) {
 }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 button { cursor: pointer; }
+button:has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+button.icon { width: 32px; padding: 0; flex: none; }
+button:hover:not(:disabled) { border-color: var(--muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.danger { color: var(--danger); border-color: currentColor; }
 button:disabled { opacity: 0.5; cursor: default; }

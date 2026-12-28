@@ -106,22 +106,32 @@ fn labels<'a>(attrs: &'a [AttributeValue<'_>]) -> Option<&'a [std::borrow::Cow<'
     })
 }
 
-fn flags_with_labels(
-    uid: u32,
-    attrs: &[AttributeValue<'_>],
-    in_inbox: bool,
-) -> Option<RemoteFlags> {
+/// `name` va sin barra. Gmail manda `"\\\\Inbox"`: `imap-proto` quita las comillas pero deja la
+/// barra doble. Sin ninguna barra es una etiqueta del usuario.
+fn has_system_label(labels: &[std::borrow::Cow<'_, str>], name: &str) -> bool {
+    labels.iter().any(|label| {
+        label
+            .strip_prefix('\\')
+            .is_some_and(|rest| rest.strip_prefix('\\').unwrap_or(rest).eq_ignore_ascii_case(name))
+    })
+}
+
+pub(crate) fn flags(uid: u32, attrs: &[AttributeValue<'_>]) -> Option<RemoteFlags> {
+    let labels = labels(attrs)?;
     let flags = attrs.iter().find_map(|attr| match attr {
         AttributeValue::Flags(flags) => Some(flags),
         _ => None,
     })?;
     let has_flag = |name| flags.iter().any(|flag| flag.eq_ignore_ascii_case(name));
-    Some(RemoteFlags { uid, seen: has_flag("\\Seen"), flagged: has_flag("\\Flagged"), in_inbox })
-}
-
-pub(crate) fn flags(uid: u32, attrs: &[AttributeValue<'_>]) -> Option<RemoteFlags> {
-    let in_inbox = labels(attrs)?.iter().any(|label| label.eq_ignore_ascii_case("\\Inbox"));
-    flags_with_labels(uid, attrs, in_inbox)
+    let in_inbox = has_system_label(labels, "Inbox");
+    Some(RemoteFlags {
+        uid,
+        seen: has_flag("\\Seen"),
+        flagged: has_flag("\\Flagged"),
+        in_inbox,
+        outgoing: !in_inbox
+            && (has_system_label(labels, "Sent") || has_system_label(labels, "Draft")),
+    })
 }
 
 pub(crate) fn message(uid: u32, attrs: &[AttributeValue<'_>]) -> Result<Option<RemoteMessage>> {
@@ -132,9 +142,7 @@ pub(crate) fn message(uid: u32, attrs: &[AttributeValue<'_>]) -> Result<Option<R
         // Una actualización espontánea puede contener solamente los indicadores.
         return Ok(None);
     };
-    let labels = labels(attrs).ok_or_else(network)?;
-    let has_label = |name| labels.iter().any(|label| label.eq_ignore_ascii_case(name));
-    let flags = flags_with_labels(uid, attrs, has_label("\\Inbox")).ok_or_else(network)?;
+    let flags = flags(uid, attrs).ok_or_else(network)?;
     let mut date = None;
     let mut size = None;
     let mut headers = None;
@@ -168,7 +176,7 @@ pub(crate) fn message(uid: u32, attrs: &[AttributeValue<'_>]) -> Result<Option<R
         seen: flags.seen,
         flagged: flags.flagged,
         in_inbox: flags.in_inbox,
-        outgoing: !flags.in_inbox && (has_label("\\Sent") || has_label("\\Draft")),
+        outgoing: flags.outgoing,
         unsubscribe: headers.unsubscribe,
     }))
 }

@@ -38,8 +38,12 @@ fn gmail(count: u32) -> Shared {
     let mails = (1..=count)
         .map(|uid| {
             let from = if uid % 4 == 0 { BANK } else { SHOP };
-            let mail =
-                Mail { from, subject: format!("Aviso {uid}"), labels: "\\Inbox", flags: vec![] };
+            let mail = Mail {
+                from,
+                subject: format!("Aviso {uid}"),
+                labels: r#""\\Inbox""#,
+                flags: vec![],
+            };
             (uid, mail)
         })
         .collect();
@@ -262,7 +266,8 @@ async fn two_accounts_from_scan_to_trash() {
     {
         let mut state = one.lock().unwrap();
         state.cut_during_move = true;
-        let mail = Mail { from: SHOP, subject: "Nuevo".into(), labels: "\\Inbox", flags: vec![] };
+        let mail =
+            Mail { from: SHOP, subject: "Nuevo".into(), labels: r#""\\Inbox""#, flags: vec![] };
         state.mails.insert(5000, mail);
     }
     engine.confirm_trash(&preview.preview_id, false).await.unwrap();

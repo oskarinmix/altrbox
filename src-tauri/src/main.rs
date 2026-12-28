@@ -78,6 +78,7 @@ fn main() {
             commands::preview_unsubscribe,
             commands::confirm_unsubscribe,
             commands::set_sender_protected,
+            commands::set_sender_pinned,
             commands::open_external,
         ])
         .build(tauri::generate_context!())

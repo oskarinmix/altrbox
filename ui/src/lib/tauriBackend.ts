@@ -24,6 +24,7 @@ export const tauriBackend: Backend = {
   confirmUnsubscribe: (previewId) => invoke("confirm_unsubscribe", { previewId }),
   setSenderProtected: (addresses, isProtected) =>
     invoke("set_sender_protected", { addresses, isProtected }),
+  setSenderPinned: (key, isPinned) => invoke("set_sender_pinned", { key, isPinned }),
   openExternal: (url) => invoke("open_external", { url }),
   onEvent: (listener) => listen<EngineEvent>("engine", (event) => listener(event.payload)),
 };

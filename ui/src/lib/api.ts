@@ -34,6 +34,8 @@ export interface SenderGroup {
   lastDate: number;
   canUnsubscribe: boolean;
   transactional: boolean;
+  /** Fijado arriba de la lista, sea cual sea el orden. */
+  pinned: boolean;
   protected: boolean;
   unsubscribeRequestedAt: number | null;
   perAccount: { accountId: number; count: number }[];
@@ -173,6 +175,8 @@ export interface AppError {
 
 export type EngineEvent =
   | { type: "syncProgress"; accountId: number; analyzed: number; total: number; finished: boolean }
+  /** `error`: por qué terminó la última. Los cortes de red se reintentan solos. */
+  | { type: "syncStatus"; accountId: number; running: boolean; error: ErrorCode | null }
   | { type: "sendersChanged" }
   | { type: "operationChanged"; operation: Operation }
   | { type: "accountStatusChanged"; accountId: number; status: AccountStatus };
@@ -206,6 +210,8 @@ export interface Backend {
   ): Promise<UnsubscribePreview>;
   confirmUnsubscribe(previewId: string): Promise<UnsubscribeResult[]>;
   setSenderProtected(addresses: string[], isProtected: boolean): Promise<void>;
+  /** `key`: dirección o dominio. Cada una se fija por separado. */
+  setSenderPinned(key: string, isPinned: boolean): Promise<void>;
   /** Solo http, https y mailto. Abre la app del sistema. */
   openExternal(url: string): Promise<void>;
   onEvent(listener: (event: EngineEvent) => void): Promise<() => void>;

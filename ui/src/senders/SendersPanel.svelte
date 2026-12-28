@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import type { SenderGroup, SenderQuery, SenderSort } from "../lib/api";
   import { errorText, formatCount } from "../lib/format";
+  import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import SenderRow from "./SenderRow.svelte";
 
@@ -251,6 +252,15 @@
     }
   }
 
+  async function pin(group: SenderGroup) {
+    try {
+      await session.backend.setSenderPinned(group.key, !group.pinned);
+      refresh();
+    } catch (error) {
+      failure = errorText(error);
+    }
+  }
+
   async function navigate(event: KeyboardEvent, index: number) {
     const last = entries.length - 1;
     const entry = entries[index]!;
@@ -278,8 +288,10 @@
 <div class="panel">
   <div class="toolbar">
     <div class="top">
-      <input type="search" class="search" bind:value={term} placeholder="Buscar remitente"
-        aria-label="Buscar remitente" />
+      <span class="search">
+        <Icon name="search" />
+        <input type="search" bind:value={term} placeholder="Buscar remitente" aria-label="Buscar remitente" />
+      </span>
       <span class="order">
         <label>
           Orden
@@ -290,17 +302,19 @@
             <option value="name">Nombre</option>
           </select>
         </label>
-        <button type="button" onclick={() => (descending = !descending)}
+        <button type="button" class={["icon", { ascending: !descending }]} onclick={() => (descending = !descending)}
           aria-label={descending ? "Descendente. Cambiar a ascendente" : "Ascendente. Cambiar a descendente"}
           title={descending ? "Descendente" : "Ascendente"}
-        >{descending ? "↓" : "↑"}</button>
+        ><Icon name="down" /></button>
       </span>
     </div>
     <div class="controls">
       <fieldset>
-        <legend>Agrupar:</legend>
-        <label><input type="radio" value="address" bind:group={session.groupBy} /> Remitente</label>
-        <label><input type="radio" value="domain" bind:group={session.groupBy} /> Dominio</label>
+        <legend>Agrupar por</legend>
+        <span class="segments">
+          <label><input type="radio" value="address" bind:group={session.groupBy} /> Remitente</label>
+          <label><input type="radio" value="domain" bind:group={session.groupBy} /> Dominio</label>
+        </span>
       </fieldset>
       {#if session.today}
         <span class="muted">Recibidos de hoy</span>
@@ -309,9 +323,10 @@
       {/if}
     </div>
     <div class="controls">
-      <button type="button" onclick={markLoaded} disabled={groups.length === 0}>Marcar todos los cargados</button>
+      <button type="button" onclick={markLoaded} disabled={groups.length === 0}>
+        <Icon name="check" /> Marcar todos los cargados</button>
       <button type="button" onclick={() => (session.selected = [])} disabled={session.selected.length === 0}>
-        Quitar marcas
+        <Icon name="close" /> Quitar marcas
       </button>
       <span class="summary muted num">
         {#if session.selected.length > 0}{formatCount(session.selected.length)} {session.selected.length === 1 ? "marcado" : "marcados"} ·{/if}
@@ -340,7 +355,7 @@
             expanded={expanded.has(group.key)} onexpand={() => expand(group.key)}
             mark={mark(group)} focused={session.focused?.key === group.key}
             onmark={() => toggle(group)} onopen={() => (session.focused = group)}
-            onprotect={() => protect(group)} onnavigate={(event) => navigate(event, first + i)}
+            onprotect={() => protect(group)} onpin={() => pin(group)} onnavigate={(event) => navigate(event, first + i)}
           />
         {/each}
       </ul>
@@ -364,15 +379,23 @@
   .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .toolbar { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-bottom: 1px solid var(--border); }
   .top { display: flex; gap: 12px; }
-  .search { flex: 1; min-width: 0; }
+  .search { position: relative; flex: 1; min-width: 0; color: var(--muted); }
+  .search :global(svg) { position: absolute; left: 10px; top: 8px; pointer-events: none; }
+  .search input { width: 100%; padding-left: 34px; color: var(--text); }
+  .ascending :global(svg) { transform: rotate(180deg); }
+  .segments { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .segments label { min-height: 28px; padding: 0 12px; cursor: pointer; }
+  .segments label:has(:checked) { background: var(--selected); font-weight: 600; }
+  .segments label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .segments input { position: absolute; opacity: 0; pointer-events: none; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  fieldset { display: flex; gap: 12px; margin: 0; padding: 0; border: 0; }
-  legend { float: left; margin-right: 12px; padding: 0; }
+  fieldset { position: relative; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; }
+  legend { float: left; margin-right: 12px; padding: 0; line-height: 30px; }
   label { display: inline-flex; align-items: center; gap: 4px; }
   .order { display: inline-flex; gap: 4px; }
   .summary { margin-left: auto; font-size: 12px; }
   .failure { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; }
-  .viewport { flex: 1; min-height: 0; overflow-y: auto; }
+  .viewport { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
   ul { position: relative; margin: 0; padding: 0; list-style: none; }
   .empty { margin: auto; padding: 24px; text-align: center; }
 </style>

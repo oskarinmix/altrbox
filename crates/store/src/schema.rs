@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::storage;
 
-pub(crate) const SCHEMA_VERSION: i32 = 1;
+pub(crate) const SCHEMA_VERSION: i32 = 2;
 
 // AUTOINCREMENT impide reutilizar identificadores: las vistas previas y las operaciones los guardan.
 const V1: &str = "
@@ -91,6 +91,8 @@ CREATE INDEX operation_items_operation ON operation_items(operation_id, state);
 CREATE INDEX bodies_last_used ON bodies(last_used);
 ";
 
+const V2: &str = "CREATE TABLE pinned_senders (key TEXT PRIMARY KEY);";
+
 pub(crate) fn user_version(conn: &Connection) -> Result<i32> {
     conn.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(storage)
 }
@@ -100,16 +102,18 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     if version > SCHEMA_VERSION {
         return Err(GrustError::new(ErrorCode::Storage, "versión de esquema más nueva"));
     }
-    if version == SCHEMA_VERSION {
+    let steps = [V1, V2];
+    let Some(pending) = usize::try_from(version).ok().and_then(|done| steps.get(done..)) else {
+        return Err(GrustError::new(ErrorCode::Storage, "versión de esquema desconocida"));
+    };
+    if pending.is_empty() {
         return Ok(());
     }
-    if version == 0 {
-        // En una transacción: un corte a medias no deja un esquema incompleto.
-        let tx = conn.unchecked_transaction().map_err(storage)?;
-        tx.execute_batch(V1).map_err(storage)?;
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
-        tx.commit().map_err(storage)?;
-        return Ok(());
+    // En una transacción: un corte a medias no deja un esquema incompleto.
+    let tx = conn.unchecked_transaction().map_err(storage)?;
+    for step in pending {
+        tx.execute_batch(step).map_err(storage)?;
     }
-    Err(GrustError::new(ErrorCode::Storage, "versión de esquema desconocida"))
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
+    tx.commit().map_err(storage)
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import AccountBar from "./accounts/AccountBar.svelte";
+  import TopBar from "./accounts/TopBar.svelte";
   import Welcome from "./accounts/Welcome.svelte";
   import type { Backend } from "./lib/api";
   import { errorText } from "./lib/format";
@@ -19,7 +19,12 @@
   onMount(() => {
     let stop = () => {};
     session.start().then(
-      (unlisten) => { stop = unlisten; ready = true; },
+      (unlisten) => {
+        stop = unlisten;
+        ready = true;
+        // La del arranque pudo empezar antes de poder escucharla: esto repite su aviso.
+        backend.syncNow().catch(() => {});
+      },
       (error) => { failure = errorText(error); },
     );
     const checkDay = () => session.checkDay();
@@ -39,13 +44,7 @@
   <Welcome />
 {:else if ready}
   <div class="layout">
-    <header>
-      <AccountBar />
-      <nav aria-label="Vista">
-        <button aria-current={session.today ? undefined : "page"} onclick={() => session.showToday(false)}>Todo el correo</button>
-        <button aria-current={session.today ? "page" : undefined} onclick={() => session.showToday(true)}>Hoy</button>
-      </nav>
-    </header>
+    <header><TopBar /></header>
     <section aria-label="Remitentes"><SendersPanel /></section>
     <section aria-label="Correos"><MessagesPanel /></section>
     <footer><OperationsBar /></footer>
@@ -58,9 +57,6 @@
     grid-template: auto minmax(0, 1fr) auto / minmax(420px, 1fr) minmax(380px, 1fr);
   }
   header, footer { grid-column: 1 / -1; }
-  nav { display: flex; gap: 4px; padding: 0 8px; }
-  nav button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
-  nav button[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
   section { min-width: 0; min-height: 0; overflow: hidden; border-top: 1px solid var(--border); }
   section + section { border-left: 1px solid var(--border); }
 </style>

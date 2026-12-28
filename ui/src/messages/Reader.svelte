@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import type { Backend, MessageRow, OpenedMessage } from "../lib/api";
   import { errorText, formatDate, formatSize } from "../lib/format";
+  import Icon from "../lib/Icon.svelte";
   import { mailDocument } from "./mailDocument";
 
   // Se crea uno por correo (`{#key}`): una respuesta atrasada no alcanza a otro.
@@ -70,15 +71,15 @@
 
 <article>
   <header>
-    <button bind:this={back} onclick={onback}>Volver</button>
+    <button bind:this={back} onclick={onback}><Icon name="back" /> Volver</button>
     <h3>{message.subject || "(sin asunto)"}</h3>
     <p class="muted">
       {message.name ?? ""}
       {message.address ? `<${message.address}>` : "Remitente desconocido"} · {formatDate(message.date)}
     </p>
-    {#if message.transactional}<p class="warning">⚠ Parece un recibo, pedido o código.</p>{/if}
+    {#if message.transactional}<p class="warning note"><Icon name="warning" size={14} /> Parece un recibo, pedido o código.</p>{/if}
     {#if content && content.remoteImages.length > 0 && !imagesLoaded}
-      <button disabled={loadingImages} onclick={loadImages}>Cargar imágenes</button>
+      <button disabled={loadingImages} onclick={loadImages}><Icon name="image" /> Cargar imágenes</button>
     {/if}
     {#if notice}<p class="error" role="alert">{notice}</p>{/if}
   </header>
@@ -110,6 +111,7 @@
   header { padding: 8px 12px; border-bottom: 1px solid var(--border); }
   h3 { margin: 8px 0 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 4px 0; overflow-wrap: anywhere; }
+  .note { display: flex; align-items: center; gap: 6px; }
   /* Los correos suponen fondo blanco. */
   iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; color-scheme: light; }
   .state { flex: 1; padding: 12px; margin: 0; }

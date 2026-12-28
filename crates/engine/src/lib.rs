@@ -60,6 +60,8 @@ struct AccountLocks {
     session: Mutex<()>,
     /// Una sola sincronización a la vez.
     sync: Mutex<()>,
+    /// Si se está sincronizando ahora mismo, para avisar a la interfaz.
+    running: StdMutex<bool>,
     /// Adelanta el reintento de una sincronización en espera.
     wake: Notify,
     /// Última revisión del estado de todos los correos.
@@ -360,6 +362,12 @@ impl Engine {
         let addresses =
             addresses.iter().map(|address| sender::normalize_address(address)).collect::<Vec<_>>();
         self.store(move |store| store.set_protected(&addresses, protected)).await?;
+        self.emit(EngineEvent::SendersChanged);
+        Ok(())
+    }
+
+    pub async fn set_sender_pinned(&self, key: String, pinned: bool) -> Result<()> {
+        self.store(move |store| store.set_pinned(&key, pinned)).await?;
         self.emit(EngineEvent::SendersChanged);
         Ok(())
     }

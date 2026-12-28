@@ -264,11 +264,12 @@ async fn scans_newest_first_and_resumes_with_backoff() {
     });
     let start = tokio::time::Instant::now();
     let account = engine.add_account(EMAIL, Secret::new("clave")).await.unwrap();
-    let EngineEvent::SyncProgress { analyzed: 1, finished: false, .. } =
-        events.recv().await.unwrap()
-    else {
-        panic!("Se esperaba el primer lote");
+    let analyzed = loop {
+        if let EngineEvent::SyncProgress { analyzed, .. } = events.recv().await.unwrap() {
+            break analyzed;
+        }
     };
+    assert_eq!(analyzed, 1);
     let state = fixture.store.sync_state(account.id).unwrap();
     assert_eq!((state.lowest_uid, state.highest_uid), (Some(3), Some(3)));
     sync_finished(&mut events, account.id).await;
@@ -276,6 +277,73 @@ async fn scans_newest_first_and_resumes_with_backoff() {
     let calls = fixture.mail.edit(EMAIL, |mail| mail.calls.clone());
     assert_eq!(calls.iter().filter(|call| *call == "fetch_headers").count(), 4);
     assert_eq!(fixture.preview(&engine).await.total, 3);
+    engine.shutdown().await;
+}
+
+/// Avisos de estado hasta el primero que no está en marcha.
+async fn sync_statuses(
+    events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
+) -> Vec<(bool, Option<ErrorCode>)> {
+    let mut seen = vec![];
+    while seen.last().is_none_or(|(running, _)| *running) {
+        if let EngineEvent::SyncStatus { running, error, .. } = events.recv().await.unwrap() {
+            seen.push((running, error));
+        }
+    }
+    seen
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_sync_reports_when_it_starts_and_ends() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, _) = fixture.seeded().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let mut events = engine.subscribe();
+    // Aunque no haya nada nuevo.
+    engine.sync_now().await.unwrap();
+    assert_eq!(sync_statuses(&mut events).await, [(true, None), (false, None)]);
+    fixture.mail.edit(EMAIL, |mail| mail.script = vec![Some(ErrorCode::Network)]);
+    engine.sync_now().await.unwrap();
+    let offline = [(true, None), (false, Some(ErrorCode::Network))];
+    assert_eq!(sync_statuses(&mut events).await, offline);
+    // El reintento también avisa.
+    assert_eq!(sync_statuses(&mut events).await, [(true, None), (false, None)]);
+    engine.shutdown().await;
+}
+
+/// Una versión anterior no reconocía las etiquetas de Gmail: nada constaba en Recibidos y se
+/// guardaban los enviados.
+#[tokio::test]
+async fn a_sync_repairs_what_was_saved_without_labels() {
+    let sent = RemoteMessage { in_inbox: false, outgoing: true, ..message(2, EMAIL, "Hola", 2) };
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1), sent.clone()]);
+    fixture.secrets.set(EMAIL, &Secret::new("clave")).unwrap();
+    let account = fixture.store.add_account(&new_account(EMAIL)).unwrap();
+    let wrong = [
+        RemoteMessage { in_inbox: false, ..message(1, SENDER, "Oferta", 1) },
+        RemoteMessage { outgoing: false, ..sent },
+    ];
+    let validity = fixture.mail.edit(EMAIL, |mail| mail.uid_validity);
+    let state = SyncState {
+        uid_validity: Some(validity),
+        highest_uid: Some(2),
+        lowest_uid: Some(1),
+        backfill_done: true,
+        ..Default::default()
+    };
+    fixture.store.save_batch(account.id, &wrong, &state).unwrap();
+    let inbox = SenderQuery { inbox_only: true, ..senders(GroupBy::Address) };
+    assert_eq!(fixture.store.list_senders(&inbox).unwrap().total_messages, 0);
+
+    let engine = fixture.start().await;
+    let mut events = engine.subscribe();
+    engine.sync_now().await.unwrap();
+    while fixture.store.sync_state(account.id).unwrap().last_sync_at.is_none() {
+        events.recv().await.unwrap();
+    }
+    let page = engine.list_senders(senders(GroupBy::Address)).await.unwrap();
+    assert_eq!(page.groups.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(), [SENDER]);
+    assert_eq!(engine.list_senders(inbox).await.unwrap().total_messages, 1);
     engine.shutdown().await;
 }
 
