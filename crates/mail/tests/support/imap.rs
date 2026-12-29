@@ -349,3 +349,20 @@ async fn categories_come_from_gmail_search_and_a_refusal_is_not_a_network_error(
     drop(mail);
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn archives_and_restores_inbox_label() {
+    let (mut mail, task) = session(
+        true,
+        &[
+            (r"UID STORE 1:3,7 -X-GM-LABELS (\Inbox)", "{tag} OK archivado\r\n"),
+            (r"UID STORE 7 +X-GM-LABELS (\Inbox)", "{tag} OK restaurado\r\n"),
+        ],
+    )
+    .await;
+    mail.set_in_inbox(&[], false).await.unwrap();
+    mail.set_in_inbox(&[7, 3, 2, 1], false).await.unwrap();
+    mail.set_in_inbox(&[7], true).await.unwrap();
+    drop(mail);
+    task.await.unwrap();
+}

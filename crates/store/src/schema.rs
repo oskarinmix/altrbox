@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::storage;
 
-pub(crate) const SCHEMA_VERSION: i32 = 3;
+pub(crate) const SCHEMA_VERSION: i32 = 4;
 
 // AUTOINCREMENT impide reutilizar identificadores: las vistas previas y las operaciones los guardan.
 const V1: &str = "
@@ -96,6 +96,22 @@ const V2: &str = "CREATE TABLE pinned_senders (key TEXT PRIMARY KEY);";
 /// `NULL`: aún sin clasificar. Se rellena en la siguiente sincronización.
 const V3: &str = "ALTER TABLE messages ADD COLUMN category TEXT;";
 
+// Los correos del esquema anterior ya se consideran revisados.
+const V4: &str = "
+ALTER TABLE messages ADD COLUMN rule_pending INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX messages_rule_pending ON messages(account_id) WHERE rule_pending = 1;
+CREATE TABLE rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    definition TEXT NOT NULL,
+    applied INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE trashed_gmail_ids (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    gmail_id INTEGER NOT NULL,
+    PRIMARY KEY (account_id, gmail_id)
+);
+";
+
 pub(crate) fn user_version(conn: &Connection) -> Result<i32> {
     conn.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(storage)
 }
@@ -105,7 +121,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     if version > SCHEMA_VERSION {
         return Err(GrustError::new(ErrorCode::Storage, "versión de esquema más nueva"));
     }
-    let steps = [V1, V2, V3];
+    let steps = [V1, V2, V3, V4];
     let Some(pending) = usize::try_from(version).ok().and_then(|done| steps.get(done..)) else {
         return Err(GrustError::new(ErrorCode::Storage, "versión de esquema desconocida"));
     };
@@ -119,4 +135,79 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
     tx.commit().map_err(storage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use grust_core::{Store, SyncState, store_contract::message};
+
+    #[test]
+    fn migrates_v3_without_queuing_existing_mail() {
+        let conn = Connection::open_in_memory().unwrap();
+        for schema in [V1, V2, V3] {
+            conn.execute_batch(schema).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO accounts (id, email, host, port, status)
+             VALUES (1, 'uno@example.test', 'imap.example.test', 993, 'active');
+             INSERT INTO sync_state (account_id, highest_uid, backfill_done) VALUES (1, 12000, 1);
+             WITH RECURSIVE uids(uid) AS (
+                 VALUES (1) UNION ALL SELECT uid + 1 FROM uids WHERE uid < 12000
+             )
+             INSERT INTO messages (
+                 account_id, uid, gmail_id, from_address, domain_key, subject, date, size,
+                 seen, flagged, in_inbox, transactional, category
+             )
+             SELECT 1, uid, uid, 'a@example.test', 'example.test', 'Hola', uid, 100,
+                    0, 0, 1, 0, 'promotions' FROM uids;
+             INSERT INTO bodies VALUES (1, '<p>Hola</p>', '[]', '[]', 11, 1);
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+
+        let store = crate::SqliteStore::from_connection(conn).unwrap();
+        {
+            let inner = store.inner.lock().unwrap();
+            assert_eq!(user_version(&inner.conn).unwrap(), 4);
+            let preserved: u32 = inner.conn.query_row(
+                "SELECT COUNT(*) FROM messages
+                 WHERE id = uid AND gmail_id = uid AND subject = 'Hola' AND category = 'promotions'",
+                [], |row| row.get(0)
+            ).unwrap();
+            assert_eq!(preserved, 12_000);
+        }
+        assert_eq!(store.body(1).unwrap().unwrap().html, "<p>Hola</p>");
+        let state: SyncState = store.sync_state(1).unwrap();
+        assert!(state.backfill_done);
+        assert_eq!(state.highest_uid, Some(12_000));
+        assert!(store.rule_queue(1).unwrap().is_empty());
+        store
+            .save_batch(
+                1,
+                &[
+                    message(1, "a@example.test", "Actualizado", 1),
+                    message(12_001, "a@example.test", "Nuevo", 12_001),
+                ],
+                &state,
+            )
+            .unwrap();
+        assert_eq!(store.message(1).unwrap().subject, "Actualizado");
+        let queue = store.rule_queue(1).unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].uid, 12_001);
+    }
+
+    #[test]
+    fn corrupt_rule_is_storage_error() {
+        let store = crate::SqliteStore::open_in_memory().unwrap();
+        store
+            .inner
+            .lock()
+            .unwrap()
+            .conn
+            .execute("INSERT INTO rules (definition) VALUES ('{')", [])
+            .unwrap();
+        assert_eq!(store.list_rules().unwrap_err().code, ErrorCode::Storage);
+    }
 }

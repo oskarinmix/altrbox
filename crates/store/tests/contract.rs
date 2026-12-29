@@ -70,7 +70,12 @@ fn first_schema_is_upgraded_and_keeps_its_data() {
     drop(store);
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "DROP TABLE pinned_senders; ALTER TABLE messages DROP COLUMN category;
+        "DROP TABLE rules;
+         DROP TABLE trashed_gmail_ids;
+         DROP INDEX messages_rule_pending;
+         ALTER TABLE messages DROP COLUMN rule_pending;
+         DROP TABLE pinned_senders;
+         ALTER TABLE messages DROP COLUMN category;
          PRAGMA user_version = 1;",
     )
     .unwrap();
