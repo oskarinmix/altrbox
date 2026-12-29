@@ -3,6 +3,7 @@
 mod changes;
 mod operations;
 mod previews;
+mod rules;
 mod sync;
 
 use std::{

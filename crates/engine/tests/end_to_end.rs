@@ -112,6 +112,24 @@ fn answer(state: &Shared, command: &str) -> Option<String> {
             state.created.push(command["CREATE ".len()..].into());
             Some(String::new())
         }
+        [
+            "UID",
+            "STORE",
+            set,
+            action @ ("+X-GM-LABELS" | "-X-GM-LABELS"),
+            r"(\Inbox)" | r#"("\\Inbox")"#,
+        ] => {
+            let mut answer = String::new();
+            for uid in uids(set) {
+                let mail = state.mails.get_mut(&uid).unwrap();
+                mail.labels = if action == "+X-GM-LABELS" { r#""\\Inbox""# } else { "" };
+                answer.push_str(&format!(
+                    "* {uid} FETCH (UID {uid} X-GM-LABELS ({}))\r\n",
+                    mail.labels
+                ));
+            }
+            Some(answer)
+        }
         ["UID", "STORE", set, "+X-GM-LABELS", label] => {
             state.labeled.extend(uids(set).into_iter().map(|uid| (uid, label.to_owned())));
             let changed = uids(set).into_iter();
@@ -456,6 +474,87 @@ async fn labels_what_is_found_or_everything_else() {
         assert_eq!(state.created, [r#""Mi \"banco\"""#]);
         assert!(state.labeled.values().all(|label| label == r#"("Mi \"banco\"")"#));
         assert!(state.trash.is_empty() && state.unexpected.is_empty() && state.mails.len() == 1200);
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn archive_and_restore_inbox_through_imap() {
+    let mailbox = gmail(4);
+    let folder = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(FakeSecrets::default());
+    let engine = start(folder.path(), &[("uno@example.test", &mailbox)], &secrets).await;
+    let mut events = engine.subscribe();
+    engine.add_account("uno@example.test", Secret::new("clave")).await.unwrap();
+    synced(&mut events).await;
+    let mut selection = MessageSelection {
+        account_ids: None,
+        inbox_only: false,
+        category: None,
+        since: None,
+        search: None,
+        target: SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![SHOP.into()] },
+    };
+    let archived = engine.set_in_inbox(selection.clone(), false).await.unwrap();
+    assert_eq!(archived.len(), 3);
+    assert!(engine.set_in_inbox(selection.clone(), false).await.unwrap().is_empty());
+    selection.target = SelectionTarget::Messages { ids: archived.clone() };
+    assert_eq!(engine.set_in_inbox(selection, true).await.unwrap(), archived);
+    assert!(mailbox.lock().unwrap().unexpected.is_empty());
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn incoming_rule_archives_only_new_mail_and_updates_counts() {
+    let mailbox = gmail(1);
+    let folder = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(FakeSecrets::default());
+    let engine = start(folder.path(), &[("uno@example.test", &mailbox)], &secrets).await;
+    let mut events = engine.subscribe();
+    engine.add_account("uno@example.test", Secret::new("clave")).await.unwrap();
+    synced(&mut events).await;
+    until(&mut events, |event| matches!(event, EngineEvent::SyncStatus { running: false, .. }))
+        .await;
+    engine
+        .save_rule(
+            None,
+            RuleDraft {
+                enabled: true,
+                senders: vec![SHOP.into()],
+                search: None,
+                action: RuleAction::Organize {
+                    label: Some("Envíos".into()),
+                    archive: true,
+                    mark_seen: false,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    mailbox.lock().unwrap().mails.insert(
+        2,
+        Mail { from: SHOP, subject: "Aviso nuevo".into(), labels: r#""\\Inbox""#, flags: vec![] },
+    );
+    engine.sync_now().await.unwrap();
+    until(&mut events, |event| {
+        matches!(event, EngineEvent::SyncStatus { running: false, error: None, .. })
+    })
+    .await;
+    let scope = MailScope { account_ids: None, inbox_only: true, category: None, since: None };
+    assert_eq!(
+        engine
+            .count_messages(vec![scope.clone(), MailScope { inbox_only: false, ..scope }])
+            .await
+            .unwrap(),
+        [1, 2]
+    );
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
+    {
+        let state = mailbox.lock().unwrap();
+        assert!(state.labeled.keys().copied().eq([2]));
+        assert_eq!(state.mails[&2].labels, "");
+        assert!(!state.mails[&1].labels.is_empty());
+        assert!(state.unexpected.is_empty());
     }
     engine.shutdown().await;
 }

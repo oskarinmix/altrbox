@@ -255,7 +255,7 @@ impl Engine {
             total: mailbox.exists,
             finished: true,
         });
-        Ok(())
+        self.apply_incoming_rules(id, session.as_mut()).await
     }
 }
 
