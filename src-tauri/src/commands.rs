@@ -97,6 +97,45 @@ pub async fn set_seen(engine: App<'_>, selection: MessageSelection, seen: bool) 
 }
 
 #[tauri::command]
+pub async fn set_in_inbox(
+    engine: App<'_>,
+    selection: MessageSelection,
+    in_inbox: bool,
+) -> Result<Vec<MessageId>> {
+    engine.set_in_inbox(selection, in_inbox).await
+}
+
+#[tauri::command]
+pub async fn count_messages(engine: App<'_>, scopes: Vec<MailScope>) -> Result<Vec<u32>> {
+    engine.count_messages(scopes).await
+}
+
+#[tauri::command]
+pub async fn list_rules(engine: App<'_>) -> Result<Vec<Rule>> {
+    engine.list_rules().await
+}
+
+#[tauri::command]
+pub async fn save_rule(engine: App<'_>, rule_id: Option<RuleId>, draft: RuleDraft) -> Result<Rule> {
+    engine.save_rule(rule_id, draft).await
+}
+
+#[tauri::command]
+pub async fn delete_rule(engine: App<'_>, rule_id: RuleId) -> Result<()> {
+    engine.delete_rule(rule_id).await
+}
+
+#[tauri::command]
+pub async fn preview_rule(engine: App<'_>, draft: RuleDraft) -> Result<RulePreview> {
+    engine.preview_rule(draft).await
+}
+
+#[tauri::command]
+pub async fn apply_rule(engine: App<'_>, rule_id: RuleId) -> Result<u32> {
+    engine.apply_rule(rule_id).await
+}
+
+#[tauri::command]
 pub async fn undo_operation(engine: App<'_>, operation_id: OperationId) -> Result<Operation> {
     engine.undo_operation(operation_id).await
 }
@@ -172,43 +211,4 @@ mod tests {
             assert_eq!(external_url(bad).unwrap_err().code, ErrorCode::BlockedUrl, "{bad}");
         }
     }
-}
-
-#[tauri::command]
-pub async fn set_in_inbox(
-    engine: App<'_>,
-    selection: MessageSelection,
-    in_inbox: bool,
-) -> Result<Vec<MessageId>> {
-    engine.set_in_inbox(selection, in_inbox).await
-}
-
-#[tauri::command]
-pub async fn count_messages(engine: App<'_>, scopes: Vec<MailScope>) -> Result<Vec<u32>> {
-    engine.count_messages(scopes).await
-}
-
-#[tauri::command]
-pub async fn list_rules(engine: App<'_>) -> Result<Vec<Rule>> {
-    engine.list_rules().await
-}
-
-#[tauri::command]
-pub async fn save_rule(engine: App<'_>, rule_id: Option<RuleId>, draft: RuleDraft) -> Result<Rule> {
-    engine.save_rule(rule_id, draft).await
-}
-
-#[tauri::command]
-pub async fn delete_rule(engine: App<'_>, rule_id: RuleId) -> Result<()> {
-    engine.delete_rule(rule_id).await
-}
-
-#[tauri::command]
-pub async fn preview_rule(engine: App<'_>, draft: RuleDraft) -> Result<RulePreview> {
-    engine.preview_rule(draft).await
-}
-
-#[tauri::command]
-pub async fn apply_rule(engine: App<'_>, rule_id: RuleId) -> Result<u32> {
-    engine.apply_rule(rule_id).await
 }

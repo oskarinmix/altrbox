@@ -551,6 +551,7 @@ pub struct Rule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RulePreview {
+    /// Sin contar los de `kept`.
     pub total: u32,
     /// Coinciden, pero no irían a la papelera: destacados, protegidos y, si toca, recibos.
     pub kept: u32,

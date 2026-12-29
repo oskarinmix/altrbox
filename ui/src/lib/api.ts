@@ -147,6 +147,7 @@ export interface Rule extends RuleDraft {
 }
 /** Lo que haría con los correos que ya están. */
 export interface RulePreview {
+  /** Sin contar los de `kept`. */
   total: number;
   /** Coinciden, pero no irían a la papelera: destacados, protegidos y, si toca, recibos. */
   kept: number;

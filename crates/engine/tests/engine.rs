@@ -1200,7 +1200,8 @@ async fn rule_trash_keeps_protected_flagged_and_transactional_and_can_be_undone(
     assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
     engine.undo_operation(operations[0].id).await.unwrap();
     let preview = engine.preview_rule(draft).await.unwrap();
-    assert_eq!((preview.total, preview.kept), (4, 3));
+    assert_eq!((preview.total, preview.kept), (1, 3));
+    assert_eq!(preview.samples.len(), 1);
     sync_rules(&engine, &mut events).await;
     assert!(engine.list_operations().await.unwrap().is_empty());
     assert_eq!(engine.apply_rule(saved.id).await.unwrap(), 1);

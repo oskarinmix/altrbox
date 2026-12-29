@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use super::{changes::Changes, *};
 use grust_core::rules::{clean_rule, rule_filter};
@@ -78,13 +78,14 @@ impl Engine {
         let draft = validated(&draft)?;
         self.store(move |store| {
             let mut rows = matching(store, &draft, None)?;
+            let found = rows.len();
+            if let RuleAction::Trash { keep_transactional } = draft.action {
+                let ids = eligible(store, rows.iter().cloned(), keep_transactional)?;
+                let ids: HashSet<_> = ids.into_iter().collect();
+                rows.retain(|row| ids.contains(&row.id));
+            }
             let total = rows.len() as u32;
-            let kept = match draft.action {
-                RuleAction::Trash { keep_transactional } => {
-                    total - eligible(store, rows.iter().cloned(), keep_transactional)?.len() as u32
-                }
-                RuleAction::Organize { .. } => 0,
-            };
+            let kept = (found - rows.len()) as u32;
             rows.truncate(5);
             Ok(RulePreview { total, kept, samples: rows })
         })
@@ -188,7 +189,8 @@ impl Engine {
         }
         self.queue_rule_trash(move |store| {
             let mut trash = BTreeSet::new();
-            for rule in rules {
+            // Se vuelven a leer: el usuario pudo quitar una mientras se organizaba.
+            for rule in store.list_rules()?.into_iter().filter(|rule| rule.draft.enabled) {
                 if let RuleAction::Trash { keep_transactional } = rule.draft.action {
                     let filter = rule_filter(&rule.draft);
                     let ids = eligible(
