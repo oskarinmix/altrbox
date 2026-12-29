@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 
 use grust_core::store_contract::{message, new_account};
 use grust_core::{
-    GroupBy, SenderQuery, SenderSort, Store, SyncState, TrashScope, TrashSelection, TrashTarget,
+    Category, GroupBy, MailScope, SenderQuery, SenderSort, Store, SyncState, TrashScope,
+    TrashSelection, TrashTarget,
 };
 use grust_store::SqliteStore;
 
@@ -133,6 +134,35 @@ fn fifty_thousand_messages_stay_responsive() {
     eprintln!("save_batch 500: {save_500:?}");
     eprintln!("save_batch 50.000: {save_all:?}");
     assert_eq!(targets.messages.len(), 10_000);
+
+    let scope = MailScope {
+        account_ids: Some(vec![one, two]),
+        inbox_only: true,
+        category: None,
+        since: None,
+    };
+    let mut scopes = vec![scope.clone()];
+    scopes.extend(
+        [24_000, 23_000, 21_000, 17_000]
+            .map(|since| MailScope { since: Some(since), ..scope.clone() }),
+    );
+    scopes.push(scope.clone());
+    scopes.extend(
+        [
+            Category::Primary,
+            Category::Social,
+            Category::Promotions,
+            Category::Updates,
+            Category::Forums,
+        ]
+        .map(|category| MailScope { category: Some(category), ..scope.clone() }),
+    );
+    let started = Instant::now();
+    let counts = store.count_messages(&scopes).unwrap();
+    let count_time = started.elapsed();
+    eprintln!("count_messages (11 ámbitos): {count_time:?}");
+    assert_eq!(counts, [50_000, 2_000, 4_000, 8_000, 16_000, 50_000, 0, 0, 0, 0, 0]);
+    assert!(count_time < Duration::from_millis(200), "count_messages tardó {count_time:?}");
 
     if !cfg!(debug_assertions) {
         let limit = Duration::from_millis(200);
