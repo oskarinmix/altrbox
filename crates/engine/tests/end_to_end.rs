@@ -451,10 +451,11 @@ async fn labels_what_is_found_or_everything_else() {
     assert_eq!(engine.set_seen(request, false).await.unwrap(), 300);
     let others: Vec<u32> = before.into_iter().filter(|uid| uid % 4 != 0).collect();
     assert_eq!(read(), others);
-    let state = mailbox.lock().unwrap();
-    assert_eq!(state.created, [r#""Mi \"banco\"""#]);
-    assert!(state.labeled.values().all(|label| label == r#"("Mi \"banco\"")"#));
-    assert!(state.trash.is_empty() && state.unexpected.is_empty() && state.mails.len() == 1200);
-    drop(state);
+    {
+        let state = mailbox.lock().unwrap();
+        assert_eq!(state.created, [r#""Mi \"banco\"""#]);
+        assert!(state.labeled.values().all(|label| label == r#"("Mi \"banco\"")"#));
+        assert!(state.trash.is_empty() && state.unexpected.is_empty() && state.mails.len() == 1200);
+    }
     engine.shutdown().await;
 }

@@ -16,6 +16,7 @@ fn query(group_by: GroupBy, search: Option<&str>) -> SenderQuery {
         category: None,
         since: None,
         search: search.map(str::to_owned),
+        suggested: false,
         sort: SenderSort::Count,
         descending: true,
         offset: 0,

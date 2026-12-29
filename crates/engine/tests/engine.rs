@@ -858,6 +858,9 @@ impl MailSession for SlowSession {
     async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()> {
         self.0.set_seen(uids, seen).await
     }
+    async fn set_in_inbox(&mut self, uids: &[u32], in_inbox: bool) -> Result<()> {
+        self.0.set_in_inbox(uids, in_inbox).await
+    }
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
         self.0.move_to_trash(uids, trash).await
     }

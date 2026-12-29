@@ -96,11 +96,22 @@ pub fn normalize_address(raw: &str) -> String {
 pub fn domain_key(address: &str) -> String {
     let Some((_, domain)) = address.rsplit_once('@') else { return String::new() };
     let registrable = psl::domain_str(domain).unwrap_or(domain);
-    if PERSONAL_DOMAINS.contains(&registrable) {
-        address.to_owned()
-    } else {
-        registrable.to_owned()
-    }
+    if is_personal_domain(registrable) { address.to_owned() } else { registrable.to_owned() }
+}
+
+/// `gmail.com`, `outlook.com`…: detrás de cada dirección hay una persona distinta.
+pub fn is_personal_domain(domain: &str) -> bool {
+    PERSONAL_DOMAINS.contains(&domain)
+}
+
+/// Remitente que casi nunca se abre: al menos 5 correos y 9 de cada 10 sin abrir. Lo fijado y lo
+/// protegido no se sugiere, porque el usuario ya dijo que le importa.
+pub fn is_suggestion(group: &SenderGroup) -> bool {
+    group.count >= 5
+        && u64::from(group.unread) * 10 >= u64::from(group.count) * 9
+        && !group.protected
+        && !group.pinned
+        && !group.key.is_empty()
 }
 
 /// `true` si el asunto parece de recibo, factura, pedido o código. Prefiere avisar de más.

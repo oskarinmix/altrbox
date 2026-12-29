@@ -1,7 +1,10 @@
 <script module lang="ts">
   /** Trazos sobre una cuadrícula de 24 × 24. */
   const PATHS = {
+    archive: "M4 4h16a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4",
     back: "M19 12H5M11 6l-6 6 6 6",
+    block: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M5.6 5.6l12.8 12.8",
+    bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
     calendar: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4",
     check: "M5 12l5 5L20 7",
     chevron: "M9 6l6 6-6 6",

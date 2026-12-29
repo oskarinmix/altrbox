@@ -253,6 +253,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
         .await
     }
 
+    async fn set_in_inbox(&mut self, _: &[u32], _: bool) -> Result<()> {
+        unimplemented!("lo hace el agente 1")
+    }
+
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
         let set = uid_set(uids)?;
         if set.is_empty() {

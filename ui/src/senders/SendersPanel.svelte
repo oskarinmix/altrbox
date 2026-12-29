@@ -58,6 +58,7 @@
     ...session.scope,
     groupBy: session.groupBy,
     search: text || null,
+    suggested: false,
     sort,
     descending,
     offset,

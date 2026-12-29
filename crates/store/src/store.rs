@@ -765,6 +765,28 @@ impl Store for SqliteStore {
         self.lock()?.conn.execute(sql, [key]).map_err(storage)?;
         Ok(())
     }
+
+    fn count_messages(&self, _: &[MailScope]) -> Result<Vec<u32>> {
+        unimplemented!("lo hace el agente 1")
+    }
+    fn set_in_inbox(&self, _: &[MessageId], _: bool) -> Result<()> {
+        unimplemented!("lo hace el agente 1")
+    }
+    fn list_rules(&self) -> Result<Vec<Rule>> {
+        unimplemented!("lo hace el agente 1")
+    }
+    fn save_rule(&self, _: Option<RuleId>, _: &RuleDraft) -> Result<Rule> {
+        unimplemented!("lo hace el agente 1")
+    }
+    fn delete_rule(&self, _: RuleId) -> Result<()> {
+        unimplemented!("lo hace el agente 1")
+    }
+    fn rule_queue(&self, _: AccountId) -> Result<Vec<MessageRow>> {
+        unimplemented!("lo hace el agente 1")
+    }
+    fn finish_rules(&self, _: &[MessageId], _: &[(RuleId, u32)]) -> Result<()> {
+        unimplemented!("lo hace el agente 1")
+    }
 }
 
 /// Lo que el usuario marcó en los remitentes.

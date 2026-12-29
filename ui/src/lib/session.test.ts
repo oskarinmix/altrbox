@@ -22,7 +22,7 @@ test("la sesión carga cuentas y reacciona a los eventos", async () => {
 test("la papelera simulada oculta, deshace y ejecuta", async () => {
   const backend = createMockBackend({ undoMs: 5 });
   const query = {
-    accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, sort: "count",
+    accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, suggested: false, sort: "count",
     descending: true, offset: 0, limit: 50,
   } as const;
   const count = async () => (await backend.listSenders(query)).totalMessages;
