@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use async_imap::{
     Session,
@@ -65,8 +65,18 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T>
         &mut self,
         request: &str,
         duration: Duration,
-        mut receive: impl FnMut(&Response<'_>) -> Result<()> + Send,
+        receive: impl FnMut(&Response<'_>) -> Result<()> + Send,
     ) -> Result<()> {
+        self.try_command(request, duration, receive).await?.map_or(Ok(()), Err)
+    }
+
+    /// `Some`: Gmail respondió que no. Un corte o una respuesta ilegible son `Err`.
+    async fn try_command(
+        &mut self,
+        request: &str,
+        duration: Duration,
+        mut receive: impl FnMut(&Response<'_>) -> Result<()> + Send,
+    ) -> Result<Option<GrustError>> {
         crate::connect::timed(duration, async {
             let tag = self.inner.run_command(request).await.map_err(|_| network())?;
             loop {
@@ -75,11 +85,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T>
                 match response.parsed() {
                     Response::Done { tag: received, status, outcome } if *received == tag => {
                         return match status {
-                            Status::Ok => Ok(()),
-                            _ => Err(crate::connect::classify(
+                            Status::Ok => Ok(None),
+                            _ => Ok(Some(crate::connect::classify(
                                 async_imap::error::Error::No(format!("{outcome:?}")),
                                 false,
-                            )),
+                            ))),
                         };
                     }
                     Response::Data { status: Status::Bye, .. } => return Err(network()),
@@ -183,6 +193,42 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
     async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>> {
         self.fetch(uids, "(UID X-GM-LABELS FLAGS)", COMMAND, |uid, attrs| Ok(flags(uid, attrs)))
             .await
+    }
+
+    async fn categories(&mut self, first: u32, last: u32) -> Result<HashMap<u32, Category>> {
+        let first = first.max(1);
+        let mut found = HashMap::new();
+        if first > last {
+            return Ok(found);
+        }
+        // Gmail no las da como etiquetas. Si hubiera dos, gana la menos prescindible.
+        for category in
+            [Category::Updates, Category::Forums, Category::Social, Category::Promotions]
+        {
+            let request =
+                format!("UID SEARCH UID {first}:{last} X-GM-RAW \"category:{}\"", category.name());
+            let refused = self
+                .try_command(&request, DOWNLOAD, |reply| {
+                    if let Response::MailboxData(MailboxDatum::Search(uids)) = reply {
+                        for uid in uids.iter().filter(|uid| (first..=last).contains(uid)) {
+                            found.entry(*uid).or_insert(category);
+                        }
+                    }
+                    Ok(())
+                })
+                .await?;
+            match refused {
+                Some(error) if error.code == ErrorCode::Network => {
+                    return Err(GrustError::new(
+                        ErrorCode::Unsupported,
+                        "Gmail no admite buscar por categoría",
+                    ));
+                }
+                Some(error) => return Err(error),
+                None => {}
+            }
+        }
+        Ok(found)
     }
 
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>> {

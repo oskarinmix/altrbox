@@ -112,6 +112,8 @@ pub struct FakeMailbox {
     pub uid_validity: u32,
     pub messages: BTreeMap<u32, RemoteMessage>,
     pub trash: Vec<RemoteMessage>,
+    /// Los que no están en la principal.
+    pub categories: HashMap<u32, Category>,
     /// UID de cada etiqueta.
     pub labels: BTreeMap<String, BTreeSet<u32>>,
     pub supports_move: bool,
@@ -135,6 +137,7 @@ impl FakeMail {
                 uid_validity: 1,
                 messages: messages.into_iter().map(|m| (m.uid, m)).collect(),
                 trash: vec![],
+                categories: HashMap::new(),
                 labels: BTreeMap::new(),
                 supports_move: true,
                 script: vec![],
@@ -230,6 +233,13 @@ impl MailSession for FakeSession {
                 .collect())
         })
     }
+    async fn categories(&mut self, first: u32, last: u32) -> Result<HashMap<u32, Category>> {
+        self.call("categories", |m| {
+            let mut found = m.categories.clone();
+            found.retain(|uid, _| (first..=last).contains(uid));
+            Ok(found)
+        })
+    }
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>> {
         self.call("fetch_raw", |m| {
             m.messages.get(&uid).map(|m| m.subject.clone().into_bytes()).ok_or_else(not_found)
@@ -277,6 +287,7 @@ impl MailSession for FakeSession {
 #[derive(Clone)]
 struct Saved {
     row: MessageRow,
+    category: Option<Category>,
     unsubscribe: Option<UnsubscribeHeaders>,
 }
 
@@ -323,6 +334,7 @@ impl Data {
         &self,
         accounts: Option<&[AccountId]>,
         inbox_only: bool,
+        category: Option<Category>,
         since: Option<i64>,
     ) -> Vec<&Saved> {
         let hidden: BTreeSet<MessageId> = self
@@ -338,6 +350,7 @@ impl Data {
             .values()
             .filter(|m| in_accounts(accounts, m.row.account_id))
             .filter(|m| !inbox_only || m.row.in_inbox)
+            .filter(|m| category.is_none() || m.category == category)
             .filter(|m| since.is_none_or(|since| m.row.date >= since))
             .filter(|m| !hidden.contains(&m.row.id))
             .collect();
@@ -347,7 +360,7 @@ impl Data {
     /// Grupos ordenados, sin aplicar la búsqueda.
     fn group(&self, q: &SenderQuery, by: GroupBy) -> Vec<SenderGroup> {
         let mut groups: BTreeMap<String, SenderGroup> = BTreeMap::new();
-        for m in self.visible(q.account_ids.as_deref(), q.inbox_only, q.since) {
+        for m in self.visible(q.account_ids.as_deref(), q.inbox_only, q.category, q.since) {
             let key = key_of(&m.row.address, by);
             let g = groups.entry(key.clone()).or_insert_with(|| SenderGroup {
                 pinned: self.pinned.contains(&key),
@@ -497,9 +510,9 @@ impl Store for FakeStore {
                 .messages
                 .values()
                 .find(|s| s.row.account_id == id && s.row.uid == m.uid)
-                .map(|s| s.row.id);
+                .map(|s| (s.row.id, s.category));
             let row = MessageRow {
-                id: existing.unwrap_or_else(|| d.id()),
+                id: existing.map_or_else(|| d.id(), |(id, _)| id),
                 account_id: id,
                 uid: m.uid,
                 address: sender::normalize_address(&m.from_address),
@@ -512,7 +525,9 @@ impl Store for FakeStore {
                 in_inbox: m.in_inbox,
                 transactional: sender::looks_transactional(&m.subject),
             };
-            d.messages.insert(row.id, Saved { row, unsubscribe: m.unsubscribe.clone() });
+            let category = existing.and_then(|(_, category)| category);
+            let saved = Saved { row, category, unsubscribe: m.unsubscribe.clone() };
+            d.messages.insert(saved.row.id, saved);
         }
         d.sync.insert(id, *state);
         Ok(())
@@ -532,6 +547,24 @@ impl Store for FakeStore {
             (m.row.seen, m.row.flagged, m.row.in_inbox) = new;
             !f.outgoing
         });
+        Ok(changed)
+    }
+    fn set_categories(
+        &self,
+        id: AccountId,
+        first: u32,
+        last: u32,
+        categories: &HashMap<u32, Category>,
+    ) -> Result<u32> {
+        let mut d = self.0.lock().unwrap();
+        let mut changed = 0;
+        for m in d.messages.values_mut() {
+            if m.row.account_id == id && (first..=last).contains(&m.row.uid) {
+                let new = Some(categories.get(&m.row.uid).copied().unwrap_or(Category::Primary));
+                changed += u32::from(m.category != new);
+                m.category = new;
+            }
+        }
         Ok(changed)
     }
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32> {
@@ -571,7 +604,7 @@ impl Store for FakeStore {
         let d = self.0.lock().unwrap();
         let found = sender::message_filter(q.search.as_ref());
         let rows: Vec<_> = d
-            .visible(q.account_ids.as_deref(), q.inbox_only, q.since)
+            .visible(q.account_ids.as_deref(), q.inbox_only, q.category, q.since)
             .into_iter()
             .filter(|m| q.key.as_ref().is_none_or(|key| key_of(&m.row.address, q.group_by) == *key))
             .filter(|m| found(&m.row))
@@ -599,7 +632,7 @@ impl Store for FakeStore {
         let mut out = TrashTargets::default();
         let mut seen_per_key: HashMap<String, u32> = HashMap::new();
         let found = sender::message_filter(s.search.as_ref());
-        for m in d.visible(s.account_ids.as_deref(), s.inbox_only, s.since) {
+        for m in d.visible(s.account_ids.as_deref(), s.inbox_only, s.category, s.since) {
             if !found(&m.row) {
                 continue;
             }
@@ -746,7 +779,7 @@ impl Store for FakeStore {
     ) -> Result<Vec<UnsubscribeSource>> {
         let d = self.0.lock().unwrap();
         let mut found: BTreeMap<(AccountId, String), UnsubscribeSource> = BTreeMap::new();
-        for m in d.visible(account_ids, false, None) {
+        for m in d.visible(account_ids, false, None, None) {
             let Some(headers) = &m.unsubscribe else { continue };
             if keys.contains(&key_of(&m.row.address, group_by)) {
                 found.entry((m.row.account_id, m.row.address.clone())).or_insert_with(|| {

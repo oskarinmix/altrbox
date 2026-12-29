@@ -1,5 +1,7 @@
 //! Comportamiento exigido a cualquier `Store`. Lo pasan `FakeStore` y la versión SQLite.
 
+use std::collections::HashMap;
+
 use crate::{ErrorCode, ports::Store, types::*};
 
 pub fn message(uid: u32, from: &str, subject: &str, date: i64) -> RemoteMessage {
@@ -33,6 +35,7 @@ pub fn senders(group_by: GroupBy) -> SenderQuery {
         account_ids: None,
         group_by,
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         sort: SenderSort::Count,
@@ -46,6 +49,7 @@ pub fn trash(keys: &[&str], scope: TrashScope) -> TrashSelection {
     TrashSelection {
         account_ids: None,
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         target: TrashTarget::Senders {
@@ -117,6 +121,7 @@ pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
         ("desde una fecha", since_a_date),
         ("sin dominio", addresses_without_domain),
         ("búsqueda de correos", message_search),
+        ("categorías", categories),
         ("remitentes fijados", pinned_senders),
     ];
     for (name, case) in cases {
@@ -135,6 +140,7 @@ fn message_search(store: &dyn Store) {
             group_by: GroupBy::Domain,
             key: key.map(Into::into),
             inbox_only: false,
+            category: None,
             since: None,
             search,
             offset: 0,
@@ -176,6 +182,49 @@ fn message_search(store: &dyn Store) {
     assert!(targets.iter().all(|m| !m.subject.contains("Rebajas")));
 }
 
+/// La categoría limita listas y papelera. Sin clasificar, un correo no sale en ninguna.
+fn categories(store: &dyn Store) {
+    let (one, _) = seed(store);
+    let total = |category| {
+        let query = SenderQuery { category, ..senders(GroupBy::Domain) };
+        let listed = store.list_senders(&query).unwrap().total_messages;
+        let messages = MessageQuery {
+            account_ids: None,
+            group_by: GroupBy::Address,
+            key: None,
+            inbox_only: false,
+            category,
+            since: None,
+            search: None,
+            offset: 0,
+            limit: 100,
+        };
+        assert_eq!(store.list_messages(&messages).unwrap().total, listed);
+        listed
+    };
+    let all = total(None);
+    assert_eq!(total(Some(Category::Primary)), 0);
+
+    let found = HashMap::from([(1, Category::Promotions)]);
+    let changed = store.set_categories(one, 1, 100, &found).unwrap();
+    assert_eq!(store.set_categories(one, 1, 100, &found).unwrap(), 0);
+    assert_eq!(total(Some(Category::Promotions)), 1);
+    assert_eq!(total(Some(Category::Primary)), changed - 1);
+    assert_eq!(total(None), all);
+
+    let everyone = trash(&["a@tienda.com", "b@tienda.com"], TrashScope::All);
+    let promotions = TrashSelection { category: Some(Category::Promotions), ..everyone };
+    let chosen = store.select_trash_targets(&promotions).unwrap().messages;
+    assert_eq!(chosen.iter().map(|m| (m.account_id, m.uid)).collect::<Vec<_>>(), [(one, 1)]);
+
+    // Volver a guardar el correo no le quita la categoría; fuera del rango no se toca.
+    let again = [message(1, "a@tienda.com", "Rebajas", 10)];
+    store.save_batch(one, &again, &SyncState::default()).unwrap();
+    assert_eq!(total(Some(Category::Promotions)), 1);
+    assert_eq!(store.set_categories(one, 2, 100, &HashMap::new()).unwrap(), 0);
+    assert_eq!(total(Some(Category::Promotions)), 1);
+}
+
 /// Las direcciones sin dominio se juntan, pero no se despliegan: su clave se confundiría.
 fn addresses_without_domain(store: &dyn Store) {
     let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
@@ -204,6 +253,7 @@ fn since_a_date(store: &dyn Store) {
         group_by: GroupBy::Domain,
         key: None,
         inbox_only: false,
+        category: None,
         since,
         search: None,
         offset: 0,
@@ -352,6 +402,7 @@ fn search_sort_and_paging(store: &dyn Store) {
         group_by: GroupBy::Address,
         key: Some("a@tienda.com".into()),
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         offset: 1,
@@ -369,6 +420,7 @@ fn batches(store: &dyn Store) {
         group_by: GroupBy::Address,
         key: Some("b@tienda.com".into()),
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         offset: 0,
@@ -458,6 +510,7 @@ fn trash_selection(store: &dyn Store) {
             group_by: GroupBy::Address,
             key: Some(a[0].into()),
             inbox_only: false,
+            category: None,
             since: None,
             search: None,
             offset: 0,
@@ -469,6 +522,7 @@ fn trash_selection(store: &dyn Store) {
     let picked = TrashSelection {
         account_ids: None,
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         target: TrashTarget::Messages { ids: vec![flagged] },

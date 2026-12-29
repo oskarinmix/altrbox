@@ -1,5 +1,5 @@
 import type {
-  Account, AppError, Backend, EngineEvent, ErrorCode, MessageRow, MessageSearch, Operation, SenderGroup, SenderQuery,
+  Account, AppError, Backend, Category, EngineEvent, ErrorCode, MessageRow, MessageSearch, Operation, SenderGroup, SenderQuery,
   TrashPreview, UnsubscribePreview, UnsubscribeResult,
 } from "./api";
 
@@ -77,12 +77,17 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     const domain = address.split("@")[1] ?? "";
     return groupBy === "address" || PERSONAL.includes(domain) ? address : domain;
   };
-  const visible = (accountIds: number[] | null, inboxOnly: boolean, since: number | null) => {
+  const categoryOf = ({ address }: MessageRow): Category =>
+    /tienda/.test(address) ? "promotions" : /red/.test(address) ? "social" : /banco/.test(address) ? "updates" : "primary";
+  const visible = (
+    accountIds: number[] | null, inboxOnly: boolean, category: Category | null, since: number | null,
+  ) => {
     const hidden = new Set<number>();
     for (const { operation, ids } of operations.values())
       if (["waiting", "paused", "running"].includes(operation.state)) ids.forEach((id) => hidden.add(id));
     return messages
       .filter((m) => !hidden.has(m.id) && (!accountIds || accountIds.includes(m.accountId)))
+      .filter((m) => category === null || categoryOf(m) === category)
       .filter((m) => (!inboxOnly || m.inInbox) && (since === null || m.date >= since))
       .sort((a, b) => b.date - a.date || b.id - a.id);
   };
@@ -111,7 +116,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
 
   const groups = (q: SenderQuery): SenderGroup[] => {
     const found = new Map<string, SenderGroup>();
-    for (const m of visible(q.accountIds, q.inboxOnly, q.since)) {
+    for (const m of visible(q.accountIds, q.inboxOnly, q.category, q.since)) {
       const key = keyOf(m.address, q.groupBy);
       const g = found.get(key) ?? {
         key, pinned: pinned.has(key), name: m.name, addresses: [], count: 0, unread: 0, sizeBytes: 0, lastDate: m.date,
@@ -182,7 +187,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       };
     },
     async listMessages(q) {
-      const all = visible(q.accountIds, q.inboxOnly, q.since)
+      const all = visible(q.accountIds, q.inboxOnly, q.category, q.since)
         .filter((m) => q.key === null || keyOf(m.address, q.groupBy) === q.key)
         .filter(finder(q.search));
       return { messages: all.slice(q.offset, q.offset + q.limit), total: all.length };
@@ -202,9 +207,9 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     },
     loadRemoteImages: async () =>
       `<p>Con imágenes</p><img alt="Foto" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">`,
-    async previewTrash({ accountIds, inboxOnly, since, search, target }) {
+    async previewTrash({ accountIds, inboxOnly, category, since, search, target }) {
       const seen = new Map<string, number>();
-      const chosen = visible(accountIds, inboxOnly, since).filter(finder(search)).filter((m) => {
+      const chosen = visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) => {
         if (target.type === "messages") return target.ids.includes(m.id);
         const key = keyOf(m.address, target.groupBy);
         if (!target.keys.includes(key)) return false;
@@ -259,9 +264,9 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       return setState(id, {});
     },
     listLabels: async () => [...labels].sort((a, b) => a.localeCompare(b)),
-    async addLabel({ accountIds, inboxOnly, since, search, target, label }) {
+    async addLabel({ accountIds, inboxOnly, category, since, search, target, label }) {
       labels.add(label);
-      return visible(accountIds, inboxOnly, since).filter(finder(search)).filter((m) =>
+      return visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) =>
         target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
       ).length;
     },
@@ -282,7 +287,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
         .filter((o) => ["waiting", "paused", "running", "partial", "failed"].includes(o.state)),
     async previewUnsubscribe(accountIds, groupBy, keys) {
       const items: UnsubscribePreview["items"] = [];
-      for (const m of visible(accountIds, false, null)) {
+      for (const m of visible(accountIds, false, null, null)) {
         if (!keys.includes(keyOf(m.address, groupBy)) || !m.address.endsWith(".example")) continue;
         if (items.some((i) => i.accountId === m.accountId && i.address === m.address)) continue;
         const domain = m.address.split("@")[1]!;

@@ -112,6 +112,7 @@ impl Engine {
                 let visible = store.select_trash_targets(&TrashSelection {
                     account_ids: None,
                     inbox_only: false,
+                    category: None,
                     since: None,
                     search: None,
                     target: TrashTarget::Messages { ids: frozen.ids.clone() },
@@ -238,6 +239,7 @@ fn sender_allows_unsubscribe(store: &dyn Store, account: AccountId, address: &st
         account_ids: Some(vec![account]),
         group_by: GroupBy::Address,
         inbox_only: false,
+        category: None,
         since: None,
         search: Some(address.to_owned()),
         sort: SenderSort::Name,
@@ -253,6 +255,7 @@ fn protected_addresses(store: &dyn Store) -> Result<HashSet<String>> {
         account_ids: None,
         group_by: GroupBy::Address,
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         sort: SenderSort::Name,

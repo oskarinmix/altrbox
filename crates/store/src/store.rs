@@ -262,6 +262,47 @@ impl Store for SqliteStore {
         Ok(changed as u32)
     }
 
+    fn set_categories(
+        &self,
+        id: AccountId,
+        first: u32,
+        last: u32,
+        categories: &HashMap<u32, Category>,
+    ) -> Result<u32> {
+        let mut inner = self.lock()?;
+        let tx = inner.conn.transaction().map_err(storage)?;
+        let mut changed = 0;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, uid, category FROM messages
+                     WHERE account_id = ?1 AND uid >= ?2 AND uid <= ?3",
+                )
+                .map_err(storage)?;
+            let rows = stmt
+                .query_map(params![id, first, last], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)? as u32,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                })
+                .map_err(storage)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(storage)?;
+            let mut update =
+                tx.prepare("UPDATE messages SET category = ?1 WHERE id = ?2").map_err(storage)?;
+            for (message, uid, old) in rows {
+                let new = categories.get(&uid).copied().unwrap_or(Category::Primary).name();
+                if old.as_deref() != Some(new) {
+                    changed += update.execute(params![new, message]).map_err(storage)?;
+                }
+            }
+        }
+        tx.commit().map_err(storage)?;
+        Ok(changed as u32)
+    }
+
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32> {
         if first > last {
             return Ok(0);
@@ -303,8 +344,13 @@ impl Store for SqliteStore {
 
     fn list_senders(&self, query: &SenderQuery) -> Result<SenderPage> {
         let inner = self.lock()?;
-        let visible =
-            load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only, query.since)?;
+        let visible = load_visible(
+            &inner.conn,
+            query.account_ids.as_deref(),
+            query.inbox_only,
+            query.category,
+            query.since,
+        )?;
         let marks = Marks {
             protected: load_protected(&inner.conn)?,
             pinned: load_set(&inner.conn, "SELECT key FROM pinned_senders")?,
@@ -332,8 +378,13 @@ impl Store for SqliteStore {
 
     fn list_messages(&self, query: &MessageQuery) -> Result<MessagePage> {
         let inner = self.lock()?;
-        let visible =
-            load_visible(&inner.conn, query.account_ids.as_deref(), query.inbox_only, query.since)?;
+        let visible = load_visible(
+            &inner.conn,
+            query.account_ids.as_deref(),
+            query.inbox_only,
+            query.category,
+            query.since,
+        )?;
         let found = sender::message_filter(query.search.as_ref());
         let rows: Vec<_> = visible
             .into_iter()
@@ -429,6 +480,7 @@ impl Store for SqliteStore {
             &inner.conn,
             selection.account_ids.as_deref(),
             selection.inbox_only,
+            selection.category,
             selection.since,
         )?;
         let protected = load_protected(&inner.conn)?;
@@ -647,7 +699,7 @@ impl Store for SqliteStore {
         keys: &[String],
     ) -> Result<Vec<UnsubscribeSource>> {
         let inner = self.lock()?;
-        let visible = load_visible(&inner.conn, account_ids, false, None)?;
+        let visible = load_visible(&inner.conn, account_ids, false, None, None)?;
         let wanted: HashSet<&str> = keys.iter().map(String::as_str).collect();
         let mut found: BTreeMap<(AccountId, String), UnsubscribeSource> = BTreeMap::new();
         for message in visible {
@@ -787,6 +839,7 @@ fn load_visible(
     conn: &Connection,
     accounts: Option<&[AccountId]>,
     inbox_only: bool,
+    category: Option<Category>,
     since: Option<i64>,
 ) -> Result<Vec<Visible>> {
     let sql = format!(
@@ -797,21 +850,25 @@ fn load_visible(
          WHERE {HIDDEN}
            AND (?1 = 0 OR m.in_inbox = 1)
            AND m.date >= ?2
+           AND (?3 IS NULL OR m.category = ?3)
          ORDER BY m.date DESC, m.uid DESC, m.id DESC"
     );
     let mut stmt = conn.prepare(&sql).map_err(storage)?;
     let rows = stmt
-        .query_map([i64::from(inbox_only), since.unwrap_or(i64::MIN)], |row| {
-            let unsubscribe = match row.get::<_, Option<String>>(12)? {
-                Some(list_unsubscribe) => Some(UnsubscribeHeaders {
-                    list_unsubscribe,
-                    list_unsubscribe_post: row.get(13)?,
-                    dkim_pass: row.get::<_, Option<i64>>(14)?.unwrap_or(0) != 0,
-                }),
-                None => None,
-            };
-            Ok(Visible { row: message_from_row(row)?, unsubscribe, domain_key: row.get(15)? })
-        })
+        .query_map(
+            params![i64::from(inbox_only), since.unwrap_or(i64::MIN), category.map(Category::name)],
+            |row| {
+                let unsubscribe = match row.get::<_, Option<String>>(12)? {
+                    Some(list_unsubscribe) => Some(UnsubscribeHeaders {
+                        list_unsubscribe,
+                        list_unsubscribe_post: row.get(13)?,
+                        dkim_pass: row.get::<_, Option<i64>>(14)?.unwrap_or(0) != 0,
+                    }),
+                    None => None,
+                };
+                Ok(Visible { row: message_from_row(row)?, unsubscribe, domain_key: row.get(15)? })
+            },
+        )
         .map_err(storage)?;
     let mut out = Vec::new();
     for row in rows {

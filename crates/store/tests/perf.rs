@@ -13,6 +13,7 @@ fn query(group_by: GroupBy, search: Option<&str>) -> SenderQuery {
         account_ids: None,
         group_by,
         inbox_only: false,
+        category: None,
         since: None,
         search: search.map(str::to_owned),
         sort: SenderSort::Count,
@@ -114,6 +115,7 @@ fn fifty_thousand_messages_stay_responsive() {
     let selection = TrashSelection {
         account_ids: None,
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         target: TrashTarget::Senders {

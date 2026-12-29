@@ -423,3 +423,21 @@ test("lo fijado sube arriba, con cualquier orden", async () => {
   await user.click(pin("luis@gmail.com"));
   await waitFor(() => expect(addresses()[0]).toBe("hola@banco.test"));
 });
+
+test("la categoría filtra los grupos, también por dominio y en «Hoy», y quita lo marcado", async () => {
+  const { backend, session, user } = await setup();
+  await found("news@tienda.example");
+  await user.click(screen.getByRole("checkbox", { name: /^Marcar .*alertas@banco.example/ }));
+  expect(session.selected).toHaveLength(1);
+  await user.click(screen.getByRole("radio", { name: "Promociones" }));
+  await waitFor(() => expect(addresses()).toEqual(["ofertas@tienda.example", "news@tienda.example"]));
+  expect(session.selected).toEqual([]);
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ groupBy: "domain", category: "promotions" }));
+  session.showToday(true);
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ category: "promotions", inboxOnly: true }));
+  await user.click(screen.getByRole("radio", { name: "Foros" }));
+  await screen.findByText(/No hay nada en esta categoría/);
+  await user.click(screen.getByRole("radio", { name: "Todas" }));
+  await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ category: null, inboxOnly: true }));
+});

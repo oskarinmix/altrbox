@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { SenderGroup, SenderQuery, SenderSort } from "../lib/api";
-  import { errorText, formatCount } from "../lib/format";
+  import { categories, categoryName, errorText, formatCount } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
@@ -309,6 +309,15 @@
         ><Icon name="down" /></button>
       </span>
     </div>
+    <fieldset class="chips">
+      <legend>{t("Category", "Categoría")}</legend>
+      {#each [null, ...categories] as category (category)}
+        <label>
+          <input type="radio" value={category} bind:group={session.category} />
+          {category ? categoryName(category) : t("All", "Todas")}
+        </label>
+      {/each}
+    </fieldset>
     <div class="controls">
       <fieldset>
         <legend>{t("Group by", "Agrupar por")}</legend>
@@ -332,8 +341,10 @@
       <span class="summary muted num">
         {#if session.selected.length > 0}{formatCount(session.selected.length)} {session.selected.length === 1 ? t("selected", "marcado") : t("selected", "marcados")} ·{/if}
         {#if loaded}
-          {formatCount(totalGroups)} {session.groupBy === "domain" ? t("groups", "grupos") : t("senders", "remitentes")} ·
-          {formatCount(totalMessages)} {t("emails", "correos")}
+          {formatCount(totalGroups)} {session.groupBy === "domain"
+            ? totalGroups === 1 ? t("group", "grupo") : t("groups", "grupos")
+            : totalGroups === 1 ? t("sender", "remitente") : t("senders", "remitentes")} ·
+          {formatCount(totalMessages)} {totalMessages === 1 ? t("email", "correo") : t("emails", "correos")}
         {/if}
       </span>
     </div>
@@ -367,6 +378,8 @@
         {t("Loading senders…", "Cargando remitentes…")}
       {:else if search}
         {t("No sender matches your search.", "Ningún remitente coincide con la búsqueda.")}
+      {:else if session.category}
+        {t("Nothing here in this category. Right after an update, Grust sorts your mail during the next refresh.", "No hay nada en esta categoría. Recién actualizada la app, Grust clasifica el correo en la próxima sincronización.")}
       {:else if session.today}
         {t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.")}
       {:else}
@@ -385,7 +398,12 @@
   .segments label { min-height: 28px; padding: 0 12px; cursor: pointer; }
   .segments label:has(:checked) { background: var(--selected); font-weight: 600; }
   .segments label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .segments input { position: absolute; opacity: 0; pointer-events: none; }
+  .chips { flex-wrap: wrap; gap: 4px; }
+  .chips legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .chips label { min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 14px; cursor: pointer; }
+  .chips label:has(:checked) { background: var(--selected); border-color: var(--accent); font-weight: 600; }
+  .chips label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chips input, .segments input { position: absolute; opacity: 0; pointer-events: none; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   fieldset { position: relative; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; }
   legend { float: left; margin-right: 12px; padding: 0; line-height: 30px; }

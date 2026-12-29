@@ -11,10 +11,14 @@ export interface Account {
 
 export type GroupBy = "address" | "domain";
 export type SenderSort = "count" | "size" | "lastDate" | "name";
+/** Pestañas de Gmail. Cada correo está en una sola; recién llegado puede no tener aún. */
+export type Category = "primary" | "promotions" | "social" | "updates" | "forums";
+/** En los filtros, `category: null` son todas. */
 export interface SenderQuery {
   accountIds: number[] | null;
   groupBy: GroupBy;
   inboxOnly: boolean;
+  category: Category | null;
   /** Solo los recibidos desde esta fecha. */
   since: number | null;
   search: string | null;
@@ -59,6 +63,7 @@ export interface MessageQuery {
   /** `null`: los de todos los remitentes. */
   key: string | null;
   inboxOnly: boolean;
+  category: Category | null;
   since: number | null;
   search: MessageSearch | null;
   offset: number;
@@ -100,6 +105,7 @@ export type TrashTarget =
 export interface TrashSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
+  category: Category | null;
   since: number | null;
   search: MessageSearch | null;
   target: TrashTarget;
@@ -108,6 +114,7 @@ export interface TrashSelection {
 export interface LabelRequest {
   accountIds: number[] | null;
   inboxOnly: boolean;
+  category: Category | null;
   since: number | null;
   search: MessageSearch | null;
   target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };

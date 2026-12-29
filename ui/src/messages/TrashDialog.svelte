@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import type { Account, AppError, Backend, MessageSearch, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
-  import { errorText, formatCount, formatSize } from "../lib/format";
+  import type { Account, AppError, Backend, Category, MessageSearch, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
+  import { categoryName, errorText, formatCount, formatSize } from "../lib/format";
   import { t } from "../lib/locale.svelte";
 
   type Target =
@@ -12,6 +12,8 @@
     accounts: Account[];
     accountIds: number[] | null;
     inboxOnly: boolean;
+    /** Con categoría, solo se mandan los suyos. */
+    category: Category | null;
     /** Con fecha, solo se mandan los de hoy. */
     since: number | null;
     /** Con filtro, solo se manda lo encontrado. */
@@ -21,7 +23,7 @@
     /** La operación quedó creada. */
     ondone: () => void;
   }
-  let { backend, accounts, accountIds, inboxOnly, since, search, target, onclose, ondone }: Props = $props();
+  let { backend, accounts, accountIds, inboxOnly, category, since, search, target, onclose, ondone }: Props = $props();
 
   let scopeType = $state<TrashScope["type"]>("all");
   let keep = $state<number | null>(10);
@@ -46,8 +48,8 @@
     return { type: "olderThan", date: new Date(year, month - 1, day).getTime() / 1000 };
   });
   const selection = $derived.by((): TrashSelection | null => {
-    if (target.type === "messages") return { accountIds, inboxOnly, since, search, target };
-    return scope && { accountIds, inboxOnly, since, search, target: { ...target, scope, includeFlagged } };
+    if (target.type === "messages") return { accountIds, inboxOnly, category, since, search, target };
+    return scope && { accountIds, inboxOnly, category, since, search, target: { ...target, scope, includeFlagged } };
   });
   // Solo vale la vista previa de lo que está elegido ahora.
   const preview = $derived(saved && saved.selection === selection ? saved.preview : null);
@@ -124,6 +126,7 @@
 
   {#if target.type === "senders"}
     {#if since !== null}<p>{t("Only today's emails that are still in your inbox. Older mail is not touched.", "Solo los correos de hoy que siguen en Recibidos. Lo anterior no se toca.")}</p>{/if}
+    {#if category}<p>{t(`Only emails in ${categoryName(category)}.`, `Solo los correos de ${categoryName(category)}.`)}</p>{/if}
     {#if search}
       <p>
         {search.exclude

@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use grust_core::{fakes::*, store_contract::*, *};
 use grust_engine::{Deps, Engine, EngineConfig};
@@ -259,7 +259,7 @@ async fn scans_newest_first_and_resumes_with_backoff() {
     let engine = fixture.start().await;
     let mut events = engine.subscribe();
     fixture.mail.edit(EMAIL, |mail| {
-        mail.script = vec![None; 6];
+        mail.script = vec![None; 7];
         mail.script.extend([Some(ErrorCode::Network), Some(ErrorCode::RateLimited)]);
     });
     let start = tokio::time::Instant::now();
@@ -849,6 +849,9 @@ impl MailSession for SlowSession {
     async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>> {
         self.0.fetch_flags(uids).await
     }
+    async fn categories(&mut self, first: u32, last: u32) -> Result<HashMap<u32, Category>> {
+        self.0.categories(first, last).await
+    }
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>> {
         self.0.fetch_raw(uid).await
     }
@@ -969,6 +972,7 @@ async fn labels_only_the_chosen_messages_and_can_be_repeated() {
             group_by: GroupBy::Address,
             key: None,
             inbox_only: false,
+            category: None,
             since: None,
             search: None,
             offset: 0,
@@ -980,6 +984,7 @@ async fn labels_only_the_chosen_messages_and_can_be_repeated() {
     let request = LabelRequest {
         account_ids: None,
         inbox_only: false,
+        category: None,
         since: None,
         search: None,
         target: LabelTarget::Messages { ids },
@@ -998,5 +1003,51 @@ async fn labels_only_the_chosen_messages_and_can_be_repeated() {
         assert_eq!(mail.labels["Zelle"], [2, 3].into());
         assert_eq!(mail.messages.len(), 3);
     });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn categories_follow_gmail_and_are_optional() {
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        message(2, SENDER, "Aviso", 2),
+        message(3, SENDER, "Hola", 3),
+    ]);
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.categories = [(1, Category::Promotions), (2, Category::Updates)].into();
+    });
+    let (engine, account) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let count = async |category| {
+        let query = SenderQuery { category: Some(category), ..senders(GroupBy::Domain) };
+        engine.list_senders(query).await.unwrap().total_messages
+    };
+    assert_eq!(count(Category::Promotions).await, 1);
+    assert_eq!(count(Category::Updates).await, 1);
+    assert_eq!(count(Category::Primary).await, 1);
+
+    // Cambiada en Gmail, y un correo nuevo.
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.categories = [(1, Category::Promotions), (2, Category::Promotions)].into();
+        mail.categories.insert(4, Category::Social);
+        mail.messages.insert(4, message(4, SENDER, "Nuevo", 4));
+    });
+    engine.sync_now().await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    assert_eq!(count(Category::Promotions).await, 2);
+    assert_eq!(count(Category::Updates).await, 0);
+    assert_eq!(count(Category::Social).await, 1);
+
+    // Si Gmail no las da, el correo se sincroniza igual y no se clasifica a ciegas.
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.insert(5, message(5, SENDER, "Otro", 5));
+        mail.calls.clear();
+        mail.script = vec![None, None, None, Some(ErrorCode::Unsupported)];
+    });
+    engine.sync_now().await.unwrap();
+    sync_finished(&mut events, account.id).await;
+    fixture.mail.edit(EMAIL, |mail| assert_eq!(mail.calls[3], "categories"));
+    assert_eq!(engine.list_senders(senders(GroupBy::Domain)).await.unwrap().total_messages, 5);
+    assert_eq!(count(Category::Primary).await, 1);
     engine.shutdown().await;
 }

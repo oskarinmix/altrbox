@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import type { Account, Backend, EngineEvent, ErrorCode, GroupBy, SenderGroup, SenderQuery } from "./api";
+import type { Account, Backend, Category, EngineEvent, ErrorCode, GroupBy, SenderGroup, SenderQuery } from "./api";
 
 /** Una fila de remitentes: un grupo, o una dirección dentro de su dominio. */
 export type SenderEntry = SenderGroup & {
@@ -17,6 +17,8 @@ export class Session {
   accountId = $state<number | null>(null);
   groupBy = $state<GroupBy>("address");
   inboxOnly = $state(false);
+  /** `null`: todas. Vale igual en «Hoy» y en todo el correo. */
+  category = $state<Category | null>(null);
   /** Pestaña «Hoy»: solo lo recibido hoy que sigue en Recibidos. */
   today = $state(false);
   private day = $state(startOfDay());
@@ -37,10 +39,11 @@ export class Session {
   }
 
   /** Correos a los que se limitan las listas y las acciones. */
-  get scope(): Pick<SenderQuery, "accountIds" | "inboxOnly" | "since"> {
+  get scope(): Pick<SenderQuery, "accountIds" | "inboxOnly" | "category" | "since"> {
     return {
       accountIds: this.accountIds,
       inboxOnly: this.today || this.inboxOnly,
+      category: this.category,
       since: this.today ? this.day : null,
     };
   }

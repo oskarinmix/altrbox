@@ -145,6 +145,31 @@ pub enum SenderSort {
     Name,
 }
 
+/// Pestañas de Gmail. Cada correo está en una sola.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Category {
+    /// Lo que no está en ninguna de las otras.
+    Primary,
+    Promotions,
+    Social,
+    Updates,
+    Forums,
+}
+
+impl Category {
+    /// Como la nombra la búsqueda de Gmail (`category:…`). También se guarda así.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Promotions => "promotions",
+            Self::Social => "social",
+            Self::Updates => "updates",
+            Self::Forums => "forums",
+        }
+    }
+}
+
 /// `account_ids = None` significa todas las cuentas.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +177,8 @@ pub struct SenderQuery {
     pub account_ids: Option<Vec<AccountId>>,
     pub group_by: GroupBy,
     pub inbox_only: bool,
+    /// `None`: todas, también lo que aún no está clasificado.
+    pub category: Option<Category>,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
     /// Busca en nombre y dirección, sin distinguir mayúsculas.
@@ -223,6 +250,8 @@ pub struct MessageQuery {
     /// `None`: los de todos los remitentes.
     pub key: Option<String>,
     pub inbox_only: bool,
+    /// `None`: todas, también lo que aún no está clasificado.
+    pub category: Option<Category>,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,
@@ -324,6 +353,8 @@ pub enum TrashScope {
 pub struct TrashSelection {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
+    /// `None`: todas, también lo que aún no está clasificado.
+    pub category: Option<Category>,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,
@@ -445,6 +476,8 @@ pub struct OperationItem {
 pub struct LabelRequest {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
+    /// `None`: todas, también lo que aún no está clasificado.
+    pub category: Option<Category>,
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,

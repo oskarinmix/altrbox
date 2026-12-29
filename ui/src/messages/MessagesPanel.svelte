@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { AppError, GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
-  import { errorText, formatCount, formatDate, formatTime } from "../lib/format";
+  import { categoryName, errorText, formatCount, formatDate, formatTime } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
@@ -44,9 +44,9 @@
   let labelNotice = $state<{ text: string; failed: boolean } | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
-  /** Sin remitente elegido, «Hoy» muestra los de todos (`null`). */
+  /** Sin remitente elegido, «Hoy» y las categorías muestran los de todos (`null`). */
   const source = $derived.by(() => {
-    if (!session.focused) return session.today ? { key: null, groupBy: session.groupBy } : undefined;
+    if (!session.focused) return session.today || session.category ? { key: null, groupBy: session.groupBy } : undefined;
     const { groupBy, keys } = session.sendersOf([session.focused]);
     return { key: keys[0]!, groupBy };
   });
@@ -74,10 +74,14 @@
   const nameOf = (entry: SenderEntry) =>
     (entry.parent === undefined && entry.subgroups.length === 0 && entry.name) || entry.key || t("Unknown sender", "Remitente desconocido");
   const emails = (n: number) => `${formatCount(n)} ${n === 1 ? t("email", "correo") : t("emails", "correos")}`;
+  /** Lo que se ve sin elegir remitente. */
+  const place = $derived(
+    [session.today && t("Today", "Hoy"), session.category && categoryName(session.category)].filter(Boolean).join(" · "),
+  );
   const title = $derived.by(() => {
     if (session.selected.length > 0 && !filtering)
       return `${formatCount(chosen.length)} ${chosen.length === 1 ? t("sender", "remitente") : t("senders", "remitentes")} · ${emails(chosenCount)}`;
-    return session.focused ? nameOf(session.focused) : t("Today", "Hoy");
+    return session.focused ? nameOf(session.focused) : place;
   });
 
   const subject = (row: MessageRow) => row.subject || t("(no subject)", "(sin asunto)");
@@ -278,7 +282,7 @@
   }
 </script>
 
-{#if chosen.length === 0 && !session.today}
+{#if chosen.length === 0 && !source}
   <div class="empty muted">
     <Icon name="mail" size={40} />
     <p>{t("Choose a sender to see their emails, or select several to act on all of them at once.", "Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.")}</p>
@@ -293,7 +297,7 @@
             {#if !settling}{formatCount(total)} {total === 1 ? t("found", "encontrado") : t("found", "encontrados")}{:else}{t("Searching…", "Buscando…")}{/if}
           </p>
         {:else if chosen.length === 0}
-          <p class="muted num">{emails(total)} {t("in your inbox", "en Recibidos")}</p>
+          <p class="muted num">{emails(total)} {session.today || session.inboxOnly ? t("in your inbox", "en Recibidos") : ""}</p>
         {:else if session.selected.length === 0}
           <p class="muted num">{emails(chosenCount)}</p>
         {:else if session.focused}
@@ -301,8 +305,8 @@
         {/if}
       </div>
       <div class="actions">
-        {#if session.today && session.focused}
-          <button onclick={() => (session.focused = null)}><Icon name="calendar" /> {t("Show all of today", "Ver todo lo de hoy")}</button>
+        {#if session.focused && place}
+          <button onclick={() => (session.focused = null)}><Icon name={session.today ? "calendar" : "mail"} /> {session.category ? t(`Show all: ${place}`, `Ver todo: ${place}`) : t("Show all of today", "Ver todo lo de hoy")}</button>
         {/if}
         <button class="danger" onclick={() => (trash = target())} disabled={affected === 0}>
           <Icon name="trash" />
@@ -352,7 +356,7 @@
         {#if !source}
           <p class="state muted">{t("Click a sender to see their emails.", "Pulsa un remitente para ver sus correos.")}</p>
         {:else}
-          <ul aria-label={everyone ? t("Today's emails", "Correos de hoy") : t("Emails from this sender", "Correos del remitente")}>
+          <ul aria-label={everyone ? (session.today ? t("Today's emails", "Correos de hoy") : t("Emails in this category", "Correos de la categoría")) : t("Emails from this sender", "Correos del remitente")}>
             {#each rows as row (row.id)}
               <li class={{ selected: checked.has(row.id) }}>
                 <input
@@ -380,7 +384,7 @@
             <p class="state muted">{t("Loading…", "Cargando…")}</p>
           {:else if rows.length === 0}
             <p class="state muted">
-              {filtering ? t("No email matches your search.", "Ningún correo coincide con la búsqueda.") : everyone ? t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.") : t("No emails left from this sender.", "No quedan correos de este remitente.")}
+              {filtering ? t("No email matches your search.", "Ningún correo coincide con la búsqueda.") : everyone ? (session.category ? t("Nothing here in this category.", "No hay nada en esta categoría.") : t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.")) : t("No emails left from this sender.", "No quedan correos de este remitente.")}
             </p>
           {:else if rows.length < total}
             <p class="state"><button onclick={more}>{t("Load more", "Cargar más")}</button></p>

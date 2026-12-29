@@ -133,6 +133,16 @@ fn answer(state: &Shared, command: &str) -> Option<String> {
             let found: Vec<_> = state.mails.range(range).map(|(uid, _)| uid.to_string()).collect();
             Some(format!("* SEARCH {}\r\n", found.join(" ")))
         }
+        ["UID", "SEARCH", "UID", set, query] => {
+            // Aquí las promociones son los correos de la tienda acabados en 1.
+            let (first, last) = set.split_once(':').unwrap();
+            let range = first.parse::<u32>().unwrap()..=last.parse().unwrap();
+            let found = state.mails.range(range).filter(|(uid, mail)| {
+                query == r#"X-GM-RAW "category:promotions""# && mail.from == SHOP && *uid % 10 == 1
+            });
+            let found: Vec<_> = found.map(|(uid, _)| uid.to_string()).collect();
+            Some(format!("* SEARCH {}\r\n", found.join(" ")))
+        }
         ["UID", "FETCH", set, ..] => {
             if let Some(left) = &mut state.cut_after_fetches {
                 if *left == 0 {
@@ -307,6 +317,7 @@ async fn two_accounts_from_scan_to_trash() {
             group_by: GroupBy::Address,
             key: Some(BANK.into()),
             inbox_only: false,
+            category: None,
             since: None,
             search: None,
             offset: 0,
@@ -384,11 +395,16 @@ async fn labels_what_is_found_or_everything_else() {
     engine.add_account("uno@example.test", Secret::new("clave")).await.unwrap();
     synced(&mut events).await;
     assert_eq!(engine.list_labels(None).await.unwrap(), ["Envíos"]);
+    let mut query = senders(GroupBy::Domain);
+    query.category = Some(Category::Promotions);
+    let page = engine.list_senders(query).await.unwrap();
+    assert_eq!((page.total_groups, page.total_messages), (1, 120));
 
     // Asuntos «Aviso N»: todo lo de la tienda que no lleva un 7.
     let mut request = LabelRequest {
         account_ids: None,
         inbox_only: false,
+        category: None,
         since: None,
         search: Some(MessageSearch { text: "7".into(), exclude: true }),
         target: LabelTarget::Senders {

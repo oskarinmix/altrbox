@@ -1,5 +1,7 @@
 use super::*;
 
+type Categories = Arc<HashMap<u32, Category>>;
+
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 const LONG_RUN: Duration = Duration::from_secs(60);
 /// El estado de los correos viejos se revisa cada hora; el de los recientes, siempre.
@@ -112,6 +114,35 @@ impl Engine {
         Ok(())
     }
 
+    /// `None` si Gmail no las da: es mejor seguir sin categorías que no sincronizar.
+    async fn read_categories(
+        &self,
+        id: AccountId,
+        session: &mut dyn MailSession,
+        first: u32,
+        last: u32,
+    ) -> Result<Option<Categories>> {
+        match session.categories(first, last).await {
+            Ok(found) => Ok(Some(Arc::new(found))),
+            Err(err) if err.code == ErrorCode::Unsupported => {
+                tracing::warn!(account_id = id, "Gmail no dio las categorías");
+                Ok(None)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn sort_saved(
+        &self,
+        id: AccountId,
+        first: u32,
+        last: u32,
+        categories: &Option<Categories>,
+    ) -> Result<u32> {
+        let Some(categories) = categories.clone() else { return Ok(0) };
+        self.store(move |store| store.set_categories(id, first, last, &categories)).await
+    }
+
     async fn sync_account(&self, id: AccountId, locks: &AccountLocks) -> Result<()> {
         let mut turn = locks.session.lock().await;
         if self.stopped() {
@@ -127,6 +158,23 @@ impl Engine {
         state.uid_validity = Some(mailbox.uid_validity);
         let last = mailbox.uid_next.saturating_sub(1);
         let present = if last > 0 { session.list_uids(1, last).await? } else { vec![] };
+        let last_full = *locks.full_check.lock().expect("última revisión");
+        let full = last_full.is_none_or(|at| at.elapsed() >= FULL_CHECK);
+        // Lo ya guardado se clasifica de una vez; lo nuevo, según se guarda.
+        let oldest = if full || !state.backfill_done {
+            1
+        } else {
+            let known = present.partition_point(|uid| Some(*uid) <= state.highest_uid);
+            present.get(known.saturating_sub(RECENT)).copied().unwrap_or(1)
+        };
+        let categories = if present.is_empty() {
+            None
+        } else {
+            self.read_categories(id, session.as_mut(), oldest, last).await?
+        };
+        if self.sort_saved(id, oldest, last, &categories).await? > 0 {
+            self.emit(EngineEvent::SendersChanged);
+        }
         let batch_size = self.inner.config.batch_size;
         let mut analyzed: u32 = 0;
         let mut checked = 0;
@@ -155,6 +203,7 @@ impl Engine {
                 state.lowest_uid = uids.first().copied();
                 self.store(move |store| store.save_batch(id, &batch, &state)).await?;
                 saved = state;
+                self.sort_saved(id, uids[0], uids[uids.len() - 1], &categories).await?;
                 analyzed += uids.len() as u32;
                 progress(analyzed);
             }
@@ -172,11 +221,10 @@ impl Engine {
             state.lowest_uid = state.lowest_uid.or_else(|| uids.first().copied());
             self.store(move |store| store.save_batch(id, &batch, &state)).await?;
             saved = state;
+            self.sort_saved(id, uids[0], uids[uids.len() - 1], &categories).await?;
             analyzed += uids.len() as u32;
             progress(analyzed);
         }
-        let last_full = *locks.full_check.lock().expect("última revisión");
-        let full = last_full.is_none_or(|at| at.elapsed() >= FULL_CHECK);
         let first = if full { checked } else { checked.max(new.saturating_sub(RECENT)) };
         // De lo más nuevo a lo más viejo, como el primer análisis.
         for uids in present[first.min(new)..new].rchunks(batch_size) {

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use crate::storage;
 
-pub(crate) const SCHEMA_VERSION: i32 = 2;
+pub(crate) const SCHEMA_VERSION: i32 = 3;
 
 // AUTOINCREMENT impide reutilizar identificadores: las vistas previas y las operaciones los guardan.
 const V1: &str = "
@@ -93,6 +93,9 @@ CREATE INDEX bodies_last_used ON bodies(last_used);
 
 const V2: &str = "CREATE TABLE pinned_senders (key TEXT PRIMARY KEY);";
 
+/// `NULL`: aún sin clasificar. Se rellena en la siguiente sincronización.
+const V3: &str = "ALTER TABLE messages ADD COLUMN category TEXT;";
+
 pub(crate) fn user_version(conn: &Connection) -> Result<i32> {
     conn.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(storage)
 }
@@ -102,7 +105,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     if version > SCHEMA_VERSION {
         return Err(GrustError::new(ErrorCode::Storage, "versión de esquema más nueva"));
     }
-    let steps = [V1, V2];
+    let steps = [V1, V2, V3];
     let Some(pending) = usize::try_from(version).ok().and_then(|done| steps.get(done..)) else {
         return Err(GrustError::new(ErrorCode::Storage, "versión de esquema desconocida"));
     };

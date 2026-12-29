@@ -314,3 +314,35 @@ async fn labels_are_listed_created_and_added_without_system_names() {
     drop(mail);
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn categories_come_from_gmail_search_and_a_refusal_is_not_a_network_error() {
+    let (mut mail, task) = session(
+        true,
+        &[
+            ("UID SEARCH UID 2:9 X-GM-RAW \"category:updates\"", "* SEARCH 3\r\n{tag} OK .\r\n"),
+            ("UID SEARCH UID 2:9 X-GM-RAW \"category:forums\"", "* SEARCH\r\n{tag} OK .\r\n"),
+            ("UID SEARCH UID 2:9 X-GM-RAW \"category:social\"", "* SEARCH 4\r\n{tag} OK .\r\n"),
+            (
+                "UID SEARCH UID 2:9 X-GM-RAW \"category:promotions\"",
+                "* SEARCH 3 5 6 12\r\n{tag} OK .\r\n",
+            ),
+            ("UID SEARCH UID 1:9 X-GM-RAW \"category:updates\"", "{tag} BAD desconocido\r\n"),
+            ("UID SEARCH UID 1:9 X-GM-RAW \"category:updates\"", "{tag} NO [THROTTLED] .\r\n"),
+        ],
+    )
+    .await;
+    let found = mail.categories(2, 9).await.unwrap();
+    let expected = [
+        (3, Category::Updates),
+        (4, Category::Social),
+        (5, Category::Promotions),
+        (6, Category::Promotions),
+    ];
+    assert_eq!(found, expected.into());
+    assert!(mail.categories(9, 2).await.unwrap().is_empty());
+    assert_eq!(mail.categories(1, 9).await.unwrap_err().code, ErrorCode::Unsupported);
+    assert_eq!(mail.categories(1, 9).await.unwrap_err().code, ErrorCode::RateLimited);
+    drop(mail);
+    task.await.unwrap();
+}

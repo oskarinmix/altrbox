@@ -69,7 +69,11 @@ fn first_schema_is_upgraded_and_keeps_its_data() {
     store.set_protected(&["b@otra.com".into()], true).unwrap();
     drop(store);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch("DROP TABLE pinned_senders; PRAGMA user_version = 1;").unwrap();
+    conn.execute_batch(
+        "DROP TABLE pinned_senders; ALTER TABLE messages DROP COLUMN category;
+         PRAGMA user_version = 1;",
+    )
+    .unwrap();
     drop(conn);
 
     SqliteStore::open(&path).unwrap().set_pinned("b@otra.com", true).unwrap();
@@ -225,6 +229,7 @@ fn save_batch_is_atomic_when_a_message_fails() {
             group_by: GroupBy::Address,
             key: Some("a@tienda.com".into()),
             inbox_only: false,
+            category: None,
             since: None,
             search: None,
             offset: 0,
@@ -261,6 +266,7 @@ fn lists_over_forty_thousand_ids_stay_within_sqlite_limits() {
             group_by: GroupBy::Address,
             key: Some("a@tienda.com".into()),
             inbox_only: false,
+            category: None,
             since: None,
             search: None,
             offset: 0,
@@ -277,6 +283,7 @@ fn lists_over_forty_thousand_ids_stay_within_sqlite_limits() {
         .select_trash_targets(&grust_core::TrashSelection {
             account_ids: None,
             inbox_only: false,
+            category: None,
             since: None,
             search: None,
             target: grust_core::TrashTarget::Messages { ids: ids.clone() },

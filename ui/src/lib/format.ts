@@ -1,4 +1,4 @@
-import type { AppError, ErrorCode } from "./api";
+import type { AppError, Category, ErrorCode } from "./api";
 import { locale, t } from "./locale.svelte";
 
 const numbers = { en: new Intl.NumberFormat("en"), es: new Intl.NumberFormat("es") };
@@ -24,6 +24,17 @@ export const formatTime = (seconds: number): string =>
     hour: locale.current === "es" ? "2-digit" : "numeric",
     minute: "2-digit",
   });
+
+const CATEGORIES: Record<Category, [en: string, es: string]> = {
+  primary: ["Primary", "Principal"],
+  promotions: ["Promotions", "Promociones"],
+  social: ["Social", "Social"],
+  updates: ["Updates", "Notificaciones"],
+  forums: ["Forums", "Foros"],
+};
+export const categories = Object.keys(CATEGORIES) as Category[];
+/** Con los nombres que usa Gmail. */
+export const categoryName = (category: Category): string => t(...CATEGORIES[category]);
 
 const ERRORS: Record<ErrorCode, [en: string, es: string]> = {
   auth_failed: [

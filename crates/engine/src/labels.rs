@@ -102,6 +102,7 @@ impl Engine {
                 group_by: GroupBy::Address,
                 key: None,
                 inbox_only: request.inbox_only,
+                category: request.category,
                 since: request.since,
                 search: request.search,
                 offset: 0,

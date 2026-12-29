@@ -1,5 +1,7 @@
 //! Interfaces entre módulos. `engine` solo conoce estas, nunca las implementaciones.
 
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 
 use crate::{error::Result, types::*};
@@ -22,6 +24,9 @@ pub trait MailSession: Send {
     /// No marca como leído. Omite los UID que ya no existen.
     async fn fetch_headers(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>>;
     async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>>;
+    /// Categoría de los UID en `first..=last` que no están en la principal.
+    /// `Unsupported` si Gmail rechaza la consulta.
+    async fn categories(&mut self, first: u32, last: u32) -> Result<HashMap<u32, Category>>;
     /// Correo completo, sin marcarlo como leído. `NotFound` si ya no existe.
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>>;
     async fn mark_seen(&mut self, uid: u32) -> Result<()>;
@@ -78,6 +83,15 @@ pub trait Store: Send + Sync {
     fn save_batch(&self, id: AccountId, batch: &[RemoteMessage], state: &SyncState) -> Result<()>;
     /// Borra los `outgoing`. Devuelve cuántos correos cambiaron.
     fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<u32>;
+    /// Clasifica los guardados en `first..=last`: los que no figuran son de la principal.
+    /// Hasta entonces un correo no tiene categoría. Devuelve cuántos cambiaron.
+    fn set_categories(
+        &self,
+        id: AccountId,
+        first: u32,
+        last: u32,
+        categories: &HashMap<u32, Category>,
+    ) -> Result<u32>;
     /// Borra los guardados en `first..=last` que no estén en `present`.
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32>;
     /// Tras cambiar UIDVALIDITY: borra correos y avance. Los elementos pendientes de la cuenta

@@ -89,7 +89,7 @@ test("al cambiar la revisión recarga y conserva las casillas de los que siguen"
   await user.click(boxes()[110]!);
   // Otra vía borra el segundo correo marcado.
   const preview = await backend.previewTrash({
-    accountIds: null, inboxOnly: false, since: null, search: null, target: { type: "messages", ids: [list.messages[1]!.id] },
+    accountIds: null, inboxOnly: false, category: null, since: null, search: null, target: { type: "messages", ids: [list.messages[1]!.id] },
   });
   await backend.confirmTrash(preview.previewId, true);
   await waitFor(() => expect(rows()).toHaveLength(119));
@@ -410,4 +410,29 @@ test("sin poder cargar las etiquetas se puede escribir el nombre", async () => {
   await within(dialog).findByText(/No se pudieron cargar tus etiquetas/);
   await user.type(within(dialog).getByRole("textbox"), "Zelle{Enter}");
   await screen.findByText("«Zelle» añadida a 120 correos.");
+});
+
+test("una categoría lista los correos de todos, y sus acciones no salen de ella", async () => {
+  const { backend, session, group, user } = await setup(null);
+  session.category = "promotions";
+  const list = await screen.findByRole("list", { name: "Correos de la categoría" });
+  await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(100));
+  expect(screen.getByRole("heading")).toHaveTextContent("Promociones");
+  expect(screen.getByText("150 correos")).toBeInTheDocument();
+  expect(lists(backend).at(-1)).toMatchObject({ key: null, category: "promotions", inboxOnly: false, since: null });
+
+  // También en «Hoy», y al elegir un remitente dentro de ella.
+  session.showToday(true);
+  await screen.findByRole("heading", { name: "Hoy · Promociones" });
+  await waitFor(() => expect(lists(backend).at(-1)).toMatchObject({ category: "promotions", inboxOnly: true }));
+  expect(lists(backend).at(-1)!.since).not.toBeNull();
+  session.showToday(false);
+  session.focused = group(SHOP);
+  await screen.findByRole("button", { name: "Ver todo: Promociones" });
+  await waitFor(() => expect(rows()).toHaveLength(100));
+  await user.click(screen.getByRole("button", { name: "A la papelera" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Solo los correos de Promociones.");
+  await waitFor(() => expect(backend.calls.some((c) => c.method === "previewTrash")).toBe(true));
+  const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(selection).toMatchObject({ category: "promotions", target: { type: "senders", keys: [SHOP] } });
 });
