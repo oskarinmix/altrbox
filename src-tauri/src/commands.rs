@@ -87,8 +87,13 @@ pub async fn list_labels(
 }
 
 #[tauri::command]
-pub async fn add_label(engine: App<'_>, request: LabelRequest) -> Result<u32> {
-    engine.add_label(request).await
+pub async fn add_label(engine: App<'_>, selection: MessageSelection, label: String) -> Result<u32> {
+    engine.add_label(selection, &label).await
+}
+
+#[tauri::command]
+pub async fn set_seen(engine: App<'_>, selection: MessageSelection, seen: bool) -> Result<u32> {
+    engine.set_seen(selection, seen).await
 }
 
 #[tauri::command]

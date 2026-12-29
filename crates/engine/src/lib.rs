@@ -1,6 +1,6 @@
 //! Coordinación de cuentas, sincronización y acciones de Grust.
 
-mod labels;
+mod changes;
 mod operations;
 mod previews;
 mod sync;
@@ -420,9 +420,9 @@ impl Engine {
         let seen = if message.seen {
             true
         } else {
-            let marked = session.mark_seen(message.uid).await;
+            let marked = session.set_seen(&[message.uid], true).await;
             self.note_auth(message.account_id, marked.as_ref().err().map(|err| err.code)).await;
-            marked.is_ok() && self.store(move |store| store.mark_seen(id)).await.is_ok()
+            marked.is_ok() && self.store(move |store| store.set_seen(&[id], true)).await.is_ok()
         };
         if seen && !message.seen {
             self.emit(EngineEvent::SendersChanged);

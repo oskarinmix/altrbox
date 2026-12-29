@@ -29,7 +29,8 @@ pub trait MailSession: Send {
     async fn categories(&mut self, first: u32, last: u32) -> Result<HashMap<u32, Category>>;
     /// Correo completo, sin marcarlo como leído. `NotFound` si ya no existe.
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>>;
-    async fn mark_seen(&mut self, uid: u32) -> Result<()>;
+    /// Marca como leídos o no leídos. Omite los UID que ya no existen.
+    async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()>;
     /// `UID MOVE`. Nunca usa EXPUNGE ni `\Deleted`; sin MOVE devuelve `Unsupported`.
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()>;
     /// Etiquetas del usuario, sin las carpetas de Gmail.
@@ -102,7 +103,8 @@ pub trait Store: Send + Sync {
     fn list_senders(&self, query: &SenderQuery) -> Result<SenderPage>;
     fn list_messages(&self, query: &MessageQuery) -> Result<MessagePage>;
     fn message(&self, id: MessageId) -> Result<MessageRow>;
-    fn mark_seen(&self, id: MessageId) -> Result<()>;
+    /// Omite los que ya no existen.
+    fn set_seen(&self, ids: &[MessageId], seen: bool) -> Result<()>;
     fn body(&self, id: MessageId) -> Result<Option<RenderedMessage>>;
     fn put_body(&self, id: MessageId, body: &RenderedMessage) -> Result<()>;
 

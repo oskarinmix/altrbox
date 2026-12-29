@@ -245,9 +245,13 @@ impl MailSession for FakeSession {
             m.messages.get(&uid).map(|m| m.subject.clone().into_bytes()).ok_or_else(not_found)
         })
     }
-    async fn mark_seen(&mut self, uid: u32) -> Result<()> {
-        self.call("mark_seen", |m| {
-            m.messages.get_mut(&uid).ok_or_else(not_found)?.seen = true;
+    async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()> {
+        self.call("set_seen", |m| {
+            for uid in uids {
+                if let Some(message) = m.messages.get_mut(uid) {
+                    message.seen = seen;
+                }
+            }
             Ok(())
         })
     }
@@ -615,8 +619,13 @@ impl Store for FakeStore {
     fn message(&self, id: MessageId) -> Result<MessageRow> {
         self.0.lock().unwrap().messages.get(&id).map(|m| m.row.clone()).ok_or_else(not_found)
     }
-    fn mark_seen(&self, id: MessageId) -> Result<()> {
-        self.0.lock().unwrap().messages.get_mut(&id).ok_or_else(not_found)?.row.seen = true;
+    fn set_seen(&self, ids: &[MessageId], seen: bool) -> Result<()> {
+        let mut data = self.0.lock().unwrap();
+        for id in ids {
+            if let Some(message) = data.messages.get_mut(id) {
+                message.row.seen = seen;
+            }
+        }
         Ok(())
     }
     fn body(&self, id: MessageId) -> Result<Option<RenderedMessage>> {

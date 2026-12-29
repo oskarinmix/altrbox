@@ -110,16 +110,14 @@ export interface TrashSelection {
   search: MessageSearch | null;
   target: TrashTarget;
 }
-/** Etiquetar no mueve ni borra: alcanza también a destacados y protegidos. */
-export interface LabelRequest {
+/** Etiquetar y marcar no mueven ni borran: alcanzan también a destacados y protegidos. */
+export interface MessageSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
   category: Category | null;
   since: number | null;
   search: MessageSearch | null;
   target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };
-  /** Se crea si no existe. */
-  label: string;
 }
 export interface TrashPreview {
   previewId: string;
@@ -223,8 +221,10 @@ export interface Backend {
   confirmTrash(previewId: string, acceptTransactional: boolean): Promise<Operation>;
   /** Etiquetas del usuario en Gmail. */
   listLabels(accountIds: number[] | null): Promise<string[]>;
-  /** Repetirlo no duplica nada. Devuelve cuántos correos se etiquetaron. */
-  addLabel(request: LabelRequest): Promise<number>;
+  /** Crea la etiqueta si no existe. Repetirlo no duplica nada. Devuelve cuántos correos se etiquetaron. */
+  addLabel(selection: MessageSelection, label: string): Promise<number>;
+  /** Marca como abiertos o no abiertos. Devuelve cuántos correos se marcaron. */
+  setSeen(selection: MessageSelection, seen: boolean): Promise<number>;
   /** Vale en `waiting` y `paused`. */
   undoOperation(operationId: number): Promise<Operation>;
   /** Vale en `paused`, `partial` y `failed`. */

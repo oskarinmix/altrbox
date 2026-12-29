@@ -2,6 +2,8 @@
   color-scheme: light dark;
   --bg: light-dark(#f6f7f5, #161917);
   --surface: light-dark(#ffffff, #1e2220);
+  /** Fondo de los correos ya leídos, algo hundido. */
+  --read: light-dark(#e9ece8, #111412);
   --border: light-dark(#dde1dc, #323834);
   --text: light-dark(#1b211d, #e8ece9);
   --muted: light-dark(#5c665f, #a0aaa3);

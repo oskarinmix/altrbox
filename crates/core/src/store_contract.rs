@@ -654,6 +654,15 @@ fn bodies(store: &dyn Store) {
     };
     store.put_body(id, &body).unwrap();
     assert_eq!(store.body(id).unwrap(), Some(body));
-    store.mark_seen(id).unwrap();
+    let other =
+        store.select_trash_targets(&trash(&["a@tienda.com"], TrashScope::All)).unwrap().messages[0]
+            .id;
+    let before = store.message(other).unwrap().seen;
+    // Los que ya no existen se omiten.
+    store.set_seen(&[id, i64::MAX], true).unwrap();
     assert!(store.message(id).unwrap().seen);
+    store.set_seen(&[id], false).unwrap();
+    store.set_seen(&[], true).unwrap();
+    assert!(!store.message(id).unwrap().seen);
+    assert_eq!(store.message(other).unwrap().seen, before);
 }

@@ -467,13 +467,13 @@ pub struct OperationItem {
     pub state: ItemState,
 }
 
-// ---------- Etiquetas ----------
+// ---------- Etiquetar y marcar como abiertos ----------
 
-/// Lo mismo que se puede mandar a la papelera. Etiquetar no mueve ni borra, así que
-/// alcanza también a destacados y protegidos.
+/// Lo mismo que se puede mandar a la papelera. Etiquetar y marcar no mueven ni borran,
+/// así que alcanzan también a destacados y protegidos.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LabelRequest {
+pub struct MessageSelection {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
     /// `None`: todas, también lo que aún no está clasificado.
@@ -481,14 +481,12 @@ pub struct LabelRequest {
     /// Solo los recibidos desde esta fecha.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,
-    pub target: LabelTarget,
-    /// Se crea si no existe.
-    pub label: String,
+    pub target: SelectionTarget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum LabelTarget {
+pub enum SelectionTarget {
     Senders { group_by: GroupBy, keys: Vec<String> },
     Messages { ids: Vec<MessageId> },
 }

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, test, vi } from "vitest";
-import type { LabelRequest, MessageQuery, TrashSelection } from "../lib/api";
+import type { MessageQuery, MessageSelection, TrashSelection } from "../lib/api";
 import { createMockBackend, sampleMessages } from "../lib/mockBackend";
 import { Session } from "../lib/session.svelte";
 import TestHarness from "./TestHarness.svelte";
@@ -353,7 +353,7 @@ test("«No contiene» marca y manda justo los que no llevan lo escrito", async (
 });
 
 const labelRequests = (backend: ReturnType<typeof createMockBackend>) =>
-  backend.calls.filter((c) => c.method === "addLabel").map((c) => c.args[0] as LabelRequest);
+  backend.calls.filter((c) => c.method === "addLabel").map((c) => c.args as [MessageSelection, string]);
 
 test("etiqueta lo marcado con una etiqueta que ya existe y conserva las marcas", async () => {
   const { backend, user } = await setup();
@@ -371,9 +371,10 @@ test("etiqueta lo marcado con una etiqueta que ya existe y conserva las marcas",
 
   await screen.findByText("«Compras» añadida a 2 correos.");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  const [request] = labelRequests(backend);
-  expect(request).toMatchObject({ label: "Compras", search: null, target: { type: "messages" } });
-  expect(request!.target.type === "messages" && request!.target.ids).toHaveLength(2);
+  const [selection, label] = labelRequests(backend)[0]!;
+  expect(label).toBe("Compras");
+  expect(selection).toMatchObject({ search: null, target: { type: "messages" } });
+  expect(selection.target.type === "messages" && selection.target.ids).toHaveLength(2);
   expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(2);
   expect(backend.calls.some((c) => c.method === "previewTrash")).toBe(false);
   await user.click(screen.getByRole("button", { name: "Ocultar aviso" }));
@@ -396,9 +397,45 @@ test("etiqueta con una nueva lo que no lleva el texto; si falla, se puede repeti
     await user.click(within(dialog).getByRole("button", { name: "Crear y etiquetar" }));
     await screen.findByText(result);
   }
-  expect(labelRequests(backend)[1]).toMatchObject({
-    label: "Avisos/Zelle", search: { text: "pedido", exclude: true }, target: { type: "senders", keys: [SHOP] },
-  });
+  expect(labelRequests(backend)[1]).toMatchObject([
+    { search: { text: "pedido", exclude: true }, target: { type: "senders", keys: [SHOP] } }, "Avisos/Zelle",
+  ]);
+});
+
+test("marca como abiertos y como no abiertos lo elegido, y conserva las marcas", async () => {
+  const { backend, user } = await setup(NEWS);
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  const unopened = () => screen.queryAllByRole("img", { name: "Sin abrir" }).length;
+  const before = unopened();
+  expect(before).toBeGreaterThan(0);
+  expect(before).toBeLessThan(30);
+  await user.click(screen.getByRole("button", { name: "Marcar como abiertos" }));
+  await screen.findByText("30 correos marcados como abiertos.");
+  await waitFor(() => expect(unopened()).toBe(0));
+
+  await user.click(boxes()[0]!);
+  await user.click(boxes()[2]!);
+  backend.failNext("setSeen", "network");
+  await user.click(screen.getByRole("button", { name: "Marcar como no abiertos" }));
+  await screen.findByText(/No hay conexión.*puedes repetirlo/);
+  expect(unopened()).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Marcar como no abiertos" }));
+  await screen.findByText("2 correos marcados como no abiertos.");
+  await waitFor(() => expect(unopened()).toBe(2));
+  expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(2);
+  expect((await groups(backend)).find((group) => group.key === NEWS)?.unread).toBe(2);
+});
+
+test("marcar como no abierto el correo que se lee vuelve a la lista", async () => {
+  const { user } = await setup(NEWS);
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  await user.click(within(rows()[0]!).getByRole("button"));
+  await screen.findByRole("button", { name: /Volver/ });
+  expect(screen.queryByRole("button", { name: "Marcar como abiertos" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Marcar como no abiertos" }));
+  await screen.findByText("1 correo marcado como no abierto.");
+  expect(screen.queryByRole("button", { name: /Volver/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(within(rows()[0]!).getByRole("img", { name: "Sin abrir" })).toBeInTheDocument());
 });
 
 test("sin poder cargar las etiquetas se puede escribir el nombre", async () => {
@@ -459,4 +496,18 @@ test("un periodo muestra solo lo suyo y, al avanzar, conserva lo marcado que sig
   await waitFor(() => expect(shown("Correos: Últimas 24 horas")).toBe(1));
   await screen.findByRole("button", { name: "Mandar 1 a la papelera" });
   later.mockRestore();
+});
+
+test("distingue los correos sin abrir, y al abrir uno deja de estarlo", async () => {
+  const { session, user } = await setup(NEWS);
+  await waitFor(() => expect(rows()).toHaveLength(30));
+  const unopened = () => rows().filter((row) => within(row).queryByRole("img", { name: "Sin abrir" }));
+  expect(unopened()).toHaveLength(10);
+  expect(rows()[0]).not.toHaveClass("read");
+  expect(rows()[1]).toHaveClass("read");
+  await user.click(within(rows()[0]!).getByRole("button"));
+  await user.click(await screen.findByRole("button", { name: /Volver/ }));
+  session.revision++;
+  await waitFor(() => expect(unopened()).toHaveLength(9));
+  expect(rows()[0]).toHaveClass("read");
 });

@@ -239,11 +239,16 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             .ok_or_else(|| GrustError::new(ErrorCode::NotFound, "El correo ya no está disponible"))
     }
 
-    async fn mark_seen(&mut self, uid: u32) -> Result<()> {
-        let set = uid_set(&[uid])?;
+    async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()> {
+        let set = uid_set(uids)?;
+        if set.is_empty() {
+            return Ok(());
+        }
+        let sign = if seen { '+' } else { '-' };
         command(
             COMMAND,
-            self.inner.run_command_and_check_ok(format!("UID STORE {set} +FLAGS.SILENT (\\Seen)")),
+            self.inner
+                .run_command_and_check_ok(format!("UID STORE {set} {sign}FLAGS.SILENT (\\Seen)")),
         )
         .await
     }

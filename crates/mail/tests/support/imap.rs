@@ -133,11 +133,14 @@ async fn reading_never_marks_seen() {
                 "* 1 FETCH (UID 7 BODY[] {4}\r\ntest)\r\n{tag} OK leído\r\n",
             ),
             ("UID STORE 7 +FLAGS.SILENT (\\Seen)", "{tag} OK marcado\r\n"),
+            ("UID STORE 1:3,7 -FLAGS.SILENT (\\Seen)", "{tag} OK marcado\r\n"),
         ],
     )
     .await;
     assert_eq!(mail.fetch_raw(7).await.unwrap(), b"test");
-    mail.mark_seen(7).await.unwrap();
+    mail.set_seen(&[7], true).await.unwrap();
+    mail.set_seen(&[], false).await.unwrap();
+    mail.set_seen(&[7, 3, 2, 1], false).await.unwrap();
     drop(mail);
     mail_task.await.unwrap();
 }
@@ -263,7 +266,7 @@ async fn rejected_commands_propagate_errors() {
     .await;
     assert_eq!(mail.list_uids(1, 7).await.unwrap_err().code, ErrorCode::RateLimited);
     assert_eq!(mail.fetch_raw(7).await.unwrap_err().code, ErrorCode::RateLimited);
-    assert_eq!(mail.mark_seen(7).await.unwrap_err().code, ErrorCode::Network);
+    assert_eq!(mail.set_seen(&[7], true).await.unwrap_err().code, ErrorCode::Network);
     drop(mail);
     mail_task.await.unwrap();
 }

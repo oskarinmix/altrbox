@@ -74,6 +74,7 @@ fn main() {
             commands::confirm_trash,
             commands::list_labels,
             commands::add_label,
+            commands::set_seen,
             commands::undo_operation,
             commands::resume_operation,
             commands::list_operations,

@@ -1,6 +1,6 @@
 import type {
-  Account, AppError, Backend, Category, EngineEvent, ErrorCode, MessageRow, MessageSearch, Operation, SenderGroup, SenderQuery,
-  TrashPreview, UnsubscribePreview, UnsubscribeResult,
+  Account, AppError, Backend, Category, EngineEvent, ErrorCode, MessageRow, MessageSearch, MessageSelection, Operation,
+  SenderGroup, SenderQuery, TrashPreview, UnsubscribePreview, UnsubscribeResult,
 } from "./api";
 
 const PERSONAL = ["gmail.com"];
@@ -98,6 +98,10 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       words.length === 0 ||
       words.every((word) => fold(`${m.subject}\n${m.name ?? ""}\n${m.address}`).includes(word)) !== search!.exclude;
   };
+  const selected = ({ accountIds, inboxOnly, category, since, search, target }: MessageSelection) =>
+    visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) =>
+      target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
+    );
   const setState = (id: number, change: Partial<Operation>) => {
     const saved = operations.get(id);
     if (!saved) throw appError("not_found");
@@ -190,7 +194,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       const all = visible(q.accountIds, q.inboxOnly, q.category, q.since)
         .filter((m) => q.key === null || keyOf(m.address, q.groupBy) === q.key)
         .filter(finder(q.search));
-      return { messages: all.slice(q.offset, q.offset + q.limit), total: all.length };
+      return { messages: all.slice(q.offset, q.offset + q.limit).map((m) => ({ ...m })), total: all.length };
     },
     async openMessage(messageId) {
       const message = messages.find((m) => m.id === messageId);
@@ -264,11 +268,15 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       return setState(id, {});
     },
     listLabels: async () => [...labels].sort((a, b) => a.localeCompare(b)),
-    async addLabel({ accountIds, inboxOnly, category, since, search, target, label }) {
+    async addLabel(selection, label) {
       labels.add(label);
-      return visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) =>
-        target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
-      ).length;
+      return selected(selection).length;
+    },
+    async setSeen(selection, seen) {
+      const chosen = selected(selection);
+      for (const m of chosen) m.seen = seen;
+      emit({ type: "sendersChanged" });
+      return chosen.length;
     },
     async undoOperation(id) {
       if (!["waiting", "paused"].includes(operations.get(id)?.operation.state ?? "")) throw appError("invalid_state");

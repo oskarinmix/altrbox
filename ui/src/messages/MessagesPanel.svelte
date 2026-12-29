@@ -40,8 +40,8 @@
   type Chosen = Scope & { target: ({ type: "senders" } & Senders) | { type: "messages"; ids: number[] } };
   let trash = $state.raw<Chosen | null>(null);
   let labeling = $state.raw<{ chosen: Chosen; count: number } | null>(null);
-  let labelBusy = $state(false);
-  let labelNotice = $state<{ text: string; failed: boolean } | null>(null);
+  let busy = $state(false);
+  let notice = $state<{ text: string; failed: boolean } | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
   /** Sin remitente elegido, los periodos y las categorías muestran los de todos (`null`). */
@@ -242,21 +242,49 @@
     };
   }
 
-  async function addLabel(label: string) {
+  /** `work` devuelve el aviso final. Repetir cualquiera de estas acciones no tiene efectos nuevos. */
+  async function run(progress: string, work: () => Promise<string>, explain: (error: unknown) => string) {
+    busy = true;
+    notice = { text: progress, failed: false };
+    try {
+      notice = { text: await work(), failed: false };
+    } catch (error) {
+      notice = { text: explain(error), failed: true };
+    }
+    busy = false;
+  }
+
+  function addLabel(label: string) {
     const { chosen } = labeling!;
     labeling = null;
-    labelBusy = true;
-    labelNotice = { text: t(`Adding “${label}”…`, `Añadiendo «${label}»…`), failed: false };
-    try {
-      const count = await session.backend.addLabel({ ...chosen, label });
-      labelNotice = { text: t(`“${label}” added to ${emails(count)}.`, `«${label}» añadida a ${emails(count)}.`), failed: false };
-    } catch (error) {
-      const text = (error as Partial<AppError>).code === "invalid_input"
+    return run(
+      t(`Adding “${label}”…`, `Añadiendo «${label}»…`),
+      async () => {
+        const count = await session.backend.addLabel(chosen, label);
+        return t(`“${label}” added to ${emails(count)}.`, `«${label}» añadida a ${emails(count)}.`);
+      },
+      (error) => (error as Partial<AppError>).code === "invalid_input"
         ? t(`Gmail does not allow “${label}” as a label name.`, `Gmail no admite «${label}» como nombre de etiqueta.`)
-        : `${errorText(error)} ${t("Some emails may already have the label; you can repeat it safely.", "Puede que algunos correos ya tengan la etiqueta; puedes repetirlo sin problema.")}`;
-      labelNotice = { text, failed: true };
-    }
-    labelBusy = false;
+        : `${errorText(error)} ${t("Some emails may already have the label; you can repeat it safely.", "Puede que algunos correos ya tengan la etiqueta; puedes repetirlo sin problema.")}`,
+    );
+  }
+
+  function setSeen(seen: boolean) {
+    const chosen = target();
+    const open = reading;
+    return run(
+      seen ? t("Marking as opened…", "Marcando como abiertos…") : t("Marking as not opened…", "Marcando como no abiertos…"),
+      async () => {
+        const count = await session.backend.setSeen(chosen, seen);
+        // Un correo a la vista no puede quedar como no abierto.
+        if (open && reading === open) await closeReader();
+        const one = count === 1;
+        return seen
+          ? t(`${emails(count)} marked as opened.`, `${emails(count)} ${one ? "marcado como abierto" : "marcados como abiertos"}.`)
+          : t(`${emails(count)} marked as not opened.`, `${emails(count)} ${one ? "marcado como no abierto" : "marcados como no abiertos"}.`);
+      },
+      (error) => `${errorText(error)} ${t("Some emails may already be marked; you can repeat it safely.", "Puede que algunos correos ya estén marcados; puedes repetirlo sin problema.")}`,
+    );
   }
 
   function trashDone() {
@@ -314,18 +342,22 @@
           <Icon name="trash" />
           {reading ? t("Move this one to trash", "Mandar este a la papelera") : checked.size > 0 ? t(`Move ${formatCount(checked.size)} to trash`, `Mandar ${formatCount(checked.size)} a la papelera`) : filtering ? t("Move matches to trash", "Mandar lo encontrado a la papelera") : t("Move to trash", "A la papelera")}
         </button>
-        <button onclick={() => (labeling = { chosen: target(), count: affected })} disabled={affected === 0 || labelBusy}>
+        <button onclick={() => (labeling = { chosen: target(), count: affected })} disabled={affected === 0 || busy}>
           <Icon name="tag" /> {t("Label", "Etiquetar")}
         </button>
+        {#if !reading}
+          <button onclick={() => setSeen(true)} disabled={affected === 0 || busy} aria-label={t("Mark as opened", "Marcar como abiertos")} title={t("Mark as opened", "Marcar como abiertos")}><Icon name="mailOpen" /></button>
+        {/if}
+        <button onclick={() => setSeen(false)} disabled={affected === 0 || busy} aria-label={t("Mark as not opened", "Marcar como no abiertos")} title={t("Mark as not opened", "Marcar como no abiertos")}><Icon name="mail" /></button>
         {#if unsubscribable.length > 0}
           <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> {t("Unsubscribe", "Darse de baja")}</button>
         {/if}
       </div>
-      {#if labelNotice}
+      {#if notice}
         <p class="notice">
-          <span role={labelNotice.failed ? "alert" : "status"} class={{ error: labelNotice.failed }}>{labelNotice.text}</span>
-          {#if !labelBusy}
-            <button class="icon" onclick={() => (labelNotice = null)} aria-label={t("Dismiss", "Ocultar aviso")}><Icon name="close" /></button>
+          <span role={notice.failed ? "alert" : "status"} class={{ error: notice.failed }}>{notice.text}</span>
+          {#if !busy}
+            <button class="icon" onclick={() => (notice = null)} aria-label={t("Dismiss", "Ocultar aviso")}><Icon name="close" /></button>
           {/if}
         </p>
       {/if}
@@ -360,7 +392,7 @@
         {:else}
           <ul aria-label={everyone ? t(`Emails: ${place}`, `Correos: ${place}`) : t("Emails from this sender", "Correos del remitente")}>
             {#each rows as row (row.id)}
-              <li class={{ selected: checked.has(row.id) }}>
+              <li class={{ read: row.seen, selected: checked.has(row.id) }}>
                 <input
                   type="checkbox"
                   aria-label={t(`Select “${subject(row)}”`, `Marcar «${subject(row)}»`)}
@@ -368,6 +400,7 @@
                   onchange={(event) => (event.currentTarget.checked ? checked.add(row.id) : checked.delete(row.id))}
                 />
                 <button data-id={row.id} onclick={() => (reading = row)}>
+                  {#if row.seen}<span class="dot"></span>{:else}<span class="dot new" role="img" aria-label={t("Not opened", "Sin abrir")} title={t("Not opened", "Sin abrir")}></span>{/if}
                   {#if everyone}<span class="from">{row.name || row.address || t("Unknown sender", "Remitente desconocido")}</span>{/if}
                   <span class={["subject", { unread: !row.seen }]}>{subject(row)}</span>
                   {#if row.transactional}<span class="warning" role="img" aria-label={t("Looks like a receipt, order or code", "Parece un recibo, pedido o código")} title={t("Looks like a receipt, order or code", "Parece un recibo, pedido o código")}><Icon name="warning" size={14} /></span>{/if}
@@ -446,8 +479,11 @@
   .scroller { height: 100%; overflow: auto; }
   .reader { position: absolute; inset: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 4px; padding-left: 12px; min-height: var(--row); border-bottom: 1px solid var(--border); }
+  li { display: flex; align-items: center; gap: 4px; padding-left: 12px; min-height: var(--row); background: var(--surface); border-bottom: 1px solid var(--border); }
+  li.read { background: var(--read); color: var(--muted); }
   li.selected { background: var(--selected); }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+  .dot.new { background: var(--accent); }
   li button { display: flex; flex: 1; min-width: 0; gap: 8px; align-items: center; min-height: var(--row); background: none; border: 0; text-align: left; }
   .from { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .subject { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

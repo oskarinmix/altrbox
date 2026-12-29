@@ -160,8 +160,14 @@ fn answer(state: &Shared, command: &str) -> Option<String> {
                     .collect(),
             )
         }
-        ["UID", "STORE", uid, "+FLAGS.SILENT", "(\\Seen)"] => {
-            state.mails.get_mut(&uid.parse().unwrap()).unwrap().flags.push("\\Seen");
+        ["UID", "STORE", set, sign @ ("+FLAGS.SILENT" | "-FLAGS.SILENT"), "(\\Seen)"] => {
+            for uid in uids(set) {
+                let flags = &mut state.mails.get_mut(&uid).unwrap().flags;
+                flags.retain(|flag| *flag != "\\Seen");
+                if sign.starts_with('+') {
+                    flags.push("\\Seen");
+                }
+            }
             Some(String::new())
         }
         ["UID", "MOVE", set, "\"[Gmail]/Papelera\""] => {
@@ -401,21 +407,23 @@ async fn labels_what_is_found_or_everything_else() {
     assert_eq!((page.total_groups, page.total_messages), (1, 120));
 
     // Asuntos «Aviso N»: todo lo de la tienda que no lleva un 7.
-    let mut request = LabelRequest {
+    let mut request = MessageSelection {
         account_ids: None,
         inbox_only: false,
         category: None,
         since: None,
         search: Some(MessageSearch { text: "7".into(), exclude: true }),
-        target: LabelTarget::Senders {
+        target: SelectionTarget::Senders {
             group_by: GroupBy::Domain,
             keys: vec!["tienda.test".into()],
         },
-        label: " envíos ".into(),
     };
     let expected: Vec<u32> =
         (1..=1200).filter(|uid| uid % 4 != 0 && !uid.to_string().contains('7')).collect();
-    assert_eq!(engine.add_label(request.clone()).await.unwrap() as usize, expected.len());
+    assert_eq!(
+        engine.add_label(request.clone(), " envíos ").await.unwrap() as usize,
+        expected.len()
+    );
     {
         let mut state = mailbox.lock().unwrap();
         assert!(state.created.is_empty());
@@ -424,12 +432,25 @@ async fn labels_what_is_found_or_everything_else() {
         state.labeled.clear();
     }
 
-    request.target = LabelTarget::Senders { group_by: GroupBy::Address, keys: vec![BANK.into()] };
+    request.target =
+        SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![BANK.into()] };
     request.search = None;
-    request.label = "Mi \"banco\"".into();
-    assert_eq!(engine.add_label(request.clone()).await.unwrap(), 300);
-    request.label = "\\Trash".into();
-    assert_eq!(engine.add_label(request).await.unwrap_err().code, ErrorCode::InvalidInput);
+    assert_eq!(engine.add_label(request.clone(), "Mi \"banco\"").await.unwrap(), 300);
+    let error = engine.add_label(request.clone(), "\\Trash").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+
+    let read = || {
+        let state = mailbox.lock().unwrap();
+        let read = state.mails.iter().filter(|(_, mail)| mail.flags.contains(&"\\Seen"));
+        read.map(|(uid, _)| *uid).collect::<Vec<_>>()
+    };
+    let before = read();
+    let bank: Vec<u32> = (1..=1200).filter(|uid| uid % 4 == 0).collect();
+    assert_eq!(engine.set_seen(request.clone(), true).await.unwrap(), 300);
+    assert!(bank.iter().all(|uid| read().contains(uid)));
+    assert_eq!(engine.set_seen(request, false).await.unwrap(), 300);
+    let others: Vec<u32> = before.into_iter().filter(|uid| uid % 4 != 0).collect();
+    assert_eq!(read(), others);
     let state = mailbox.lock().unwrap();
     assert_eq!(state.created, [r#""Mi \"banco\"""#]);
     assert!(state.labeled.values().all(|label| label == r#"("Mi \"banco\"")"#));

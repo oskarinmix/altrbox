@@ -329,7 +329,7 @@ impl Store for SqliteStore {
             }
         }
         drop(stmt);
-        delete_ids(&tx, "DELETE FROM messages WHERE id IN", &remove)?;
+        run_for_ids(&tx, "DELETE FROM messages WHERE id IN", &remove)?;
         tx.commit().map_err(storage)?;
         Ok(remove.len() as u32)
     }
@@ -414,13 +414,12 @@ impl Store for SqliteStore {
             .ok_or_else(not_found)
     }
 
-    fn mark_seen(&self, id: MessageId) -> Result<()> {
-        let inner = self.lock()?;
-        let changed = inner
-            .conn
-            .execute("UPDATE messages SET seen = 1 WHERE id = ?1", [id])
-            .map_err(storage)?;
-        if changed == 0 { Err(not_found()) } else { Ok(()) }
+    fn set_seen(&self, ids: &[MessageId], seen: bool) -> Result<()> {
+        let mut inner = self.lock()?;
+        let tx = inner.conn.transaction().map_err(storage)?;
+        let seen = u8::from(seen);
+        run_for_ids(&tx, &format!("UPDATE messages SET seen = {seen} WHERE id IN"), ids)?;
+        tx.commit().map_err(storage)
     }
 
     fn body(&self, id: MessageId) -> Result<Option<RenderedMessage>> {
@@ -643,7 +642,7 @@ impl Store for SqliteStore {
         }
         recount(&tx, id)?;
         if state == ItemState::Moved {
-            delete_ids(&tx, "DELETE FROM messages WHERE id IN", ids)?;
+            run_for_ids(&tx, "DELETE FROM messages WHERE id IN", ids)?;
         }
         tx.commit().map_err(storage)?;
         Ok(())
@@ -1018,7 +1017,7 @@ fn update_item_states(
     Ok(())
 }
 
-fn delete_ids(conn: &Connection, prefix: &str, ids: &[i64]) -> Result<()> {
+fn run_for_ids(conn: &Connection, prefix: &str, ids: &[i64]) -> Result<()> {
     for chunk in ids.chunks(CHUNK) {
         if chunk.is_empty() {
             continue;

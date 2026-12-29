@@ -2,6 +2,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::*;
 
+enum Change {
+    Label(String),
+    Seen(bool),
+}
+
 impl Engine {
     /// Etiquetas del usuario en esas cuentas. Si alguna cuenta falla, las de las demás.
     pub async fn list_labels(&self, account_ids: Option<Vec<AccountId>>) -> Result<Vec<String>> {
@@ -40,81 +45,103 @@ impl Engine {
 
     /// Añade la etiqueta en Gmail, creándola si no existe. Repetirlo no duplica nada.
     /// Devuelve cuántos correos se etiquetaron.
-    pub async fn add_label(&self, request: LabelRequest) -> Result<u32> {
-        let name = label::clean_label(&request.label)
+    pub async fn add_label(&self, selection: MessageSelection, label: &str) -> Result<u32> {
+        let name = label::clean_label(label)
             .ok_or_else(|| error(ErrorCode::InvalidInput, "Ese nombre de etiqueta no vale"))?;
-        let rows = self.rows_to_label(request.clone(), None).await?;
+        self.change(selection, Change::Label(name)).await
+    }
+
+    /// Marca en Gmail como leídos o no leídos, estuvieran como estuvieran.
+    /// Devuelve cuántos correos se marcaron.
+    pub async fn set_seen(&self, selection: MessageSelection, seen: bool) -> Result<u32> {
+        let result = self.change(selection, Change::Seen(seen)).await;
+        // También si falla: puede haberse quedado a medias.
+        self.emit(EngineEvent::SendersChanged);
+        result
+    }
+
+    async fn change(&self, selection: MessageSelection, change: Change) -> Result<u32> {
+        let rows = self.selected_rows(selection.clone(), None).await?;
         let accounts: BTreeSet<_> = rows.iter().map(|row| row.account_id).collect();
-        let mut labeled = 0;
+        let mut changed = 0;
         for account in accounts {
             let locks = self.locks(account).await;
             let _session = locks.session.lock().await;
-            let result = self.label_account(&request, account, &name).await;
+            let result = self.change_account(&selection, account, &change).await;
             self.note_auth(account, result.as_ref().err().map(|err| err.code)).await;
-            labeled += result?;
+            changed += result?;
         }
-        Ok(labeled)
+        Ok(changed)
     }
 
-    async fn label_account(
+    async fn change_account(
         &self,
-        request: &LabelRequest,
+        selection: &MessageSelection,
         account: AccountId,
-        name: &str,
+        change: &Change,
     ) -> Result<u32> {
         let (mut session, _, mailbox) = self.connect(account).await?;
         self.check_epoch(account, mailbox.uid_validity).await?;
         // Se leen ya con el turno de la cuenta: antes, sus UID podían ser de otro buzón.
-        let rows = self.rows_to_label(request.clone(), Some(account)).await?;
+        let rows = self.selected_rows(selection.clone(), Some(account)).await?;
         if rows.is_empty() {
             return Ok(0);
         }
-        let existing = session
-            .labels()
-            .await?
-            .into_iter()
-            .find(|label| label.to_lowercase() == name.to_lowercase());
-        let name = match existing {
-            Some(existing) => existing,
-            None => {
-                session.create_label(name).await?;
-                name.to_owned()
+        let change = match change {
+            Change::Seen(seen) => Change::Seen(*seen),
+            Change::Label(name) => {
+                let labels = session.labels().await?;
+                match labels.into_iter().find(|it| it.to_lowercase() == name.to_lowercase()) {
+                    Some(existing) => Change::Label(existing),
+                    None => {
+                        session.create_label(name).await?;
+                        Change::Label(name.clone())
+                    }
+                }
             }
         };
-        let uids: Vec<_> = rows.iter().map(|row| row.uid).collect();
-        for chunk in uids.chunks(self.inner.config.move_chunk) {
+        for chunk in rows.chunks(self.inner.config.move_chunk) {
             if self.stopped() {
                 return Err(error(ErrorCode::Network, "La app se está cerrando"));
             }
-            session.add_label(chunk, &name).await?;
+            let uids: Vec<_> = chunk.iter().map(|row| row.uid).collect();
+            match &change {
+                Change::Label(name) => session.add_label(&uids, name).await?,
+                Change::Seen(seen) => {
+                    let seen = *seen;
+                    session.set_seen(&uids, seen).await?;
+                    let ids: Vec<_> = chunk.iter().map(|row| row.id).collect();
+                    self.store(move |store| store.set_seen(&ids, seen)).await?;
+                }
+            }
         }
         Ok(rows.len() as u32)
     }
 
-    async fn rows_to_label(
+    async fn selected_rows(
         &self,
-        request: LabelRequest,
+        selection: MessageSelection,
         account: Option<AccountId>,
     ) -> Result<Vec<MessageRow>> {
         self.store(move |store| {
             let page = store.list_messages(&MessageQuery {
-                account_ids: account.map(|id| vec![id]).or(request.account_ids),
+                account_ids: account.map(|id| vec![id]).or(selection.account_ids),
                 group_by: GroupBy::Address,
                 key: None,
-                inbox_only: request.inbox_only,
-                category: request.category,
-                since: request.since,
-                search: request.search,
+                inbox_only: selection.inbox_only,
+                category: selection.category,
+                since: selection.since,
+                search: selection.search,
                 offset: 0,
                 limit: u32::MAX,
             })?;
             let mut rows = page.messages;
-            match request.target {
-                LabelTarget::Messages { ids } => {
+            match selection.target {
+                SelectionTarget::Messages { ids } => {
                     let ids: HashSet<_> = ids.into_iter().collect();
                     rows.retain(|row| ids.contains(&row.id));
                 }
-                LabelTarget::Senders { group_by, keys } => {
+                SelectionTarget::Senders { group_by, keys } => {
                     let keys: HashSet<_> = keys.into_iter().collect();
                     rows.retain(|row| match group_by {
                         GroupBy::Address => keys.contains(&row.address),

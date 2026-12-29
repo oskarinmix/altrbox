@@ -855,8 +855,8 @@ impl MailSession for SlowSession {
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>> {
         self.0.fetch_raw(uid).await
     }
-    async fn mark_seen(&mut self, uid: u32) -> Result<()> {
-        self.0.mark_seen(uid).await
+    async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()> {
+        self.0.set_seen(uids, seen).await
     }
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
         self.0.move_to_trash(uids, trash).await
@@ -981,28 +981,82 @@ async fn labels_only_the_chosen_messages_and_can_be_repeated() {
         .await
         .unwrap();
     let ids = page.messages.iter().filter(|m| m.date >= 2).map(|m| m.id).collect();
-    let request = LabelRequest {
+    let request = MessageSelection {
         account_ids: None,
         inbox_only: false,
         category: None,
         since: None,
         search: None,
-        target: LabelTarget::Messages { ids },
-        label: "Zelle".into(),
+        target: SelectionTarget::Messages { ids },
     };
     // Un corte a mitad: la etiqueta ya está creada y uno de los correos, etiquetado.
     fixture.mail.edit(EMAIL, |mail| {
         mail.calls.clear();
         mail.script = vec![None, None, None, None, None, Some(ErrorCode::Network)];
     });
-    let error = engine.add_label(request.clone()).await.unwrap_err();
+    let error = engine.add_label(request.clone(), "Zelle").await.unwrap_err();
     assert_eq!(error.code, ErrorCode::Network);
-    assert_eq!(engine.add_label(request).await.unwrap(), 2);
+    assert_eq!(engine.add_label(request, "Zelle").await.unwrap(), 2);
     fixture.mail.edit(EMAIL, |mail| {
         assert_eq!(mail.calls.iter().filter(|call| *call == "create_label").count(), 1);
         assert_eq!(mail.labels["Zelle"], [2, 3].into());
         assert_eq!(mail.messages.len(), 3);
     });
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn marks_as_opened_or_not_and_keeps_what_was_done_before_a_cut() {
+    let mut read = message(2, SENDER, "Oferta", 2);
+    read.seen = true;
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        read,
+        message(3, SENDER, "Oferta", 3),
+        message(4, "avisos@otro.test", "Aviso", 4),
+    ]);
+    let (engine, _) = fixture.seeded().await;
+    let selection = MessageSelection {
+        account_ids: None,
+        inbox_only: false,
+        category: None,
+        since: None,
+        search: None,
+        target: SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![SENDER.into()] },
+    };
+    let seen = async || {
+        let query = MessageQuery {
+            account_ids: None,
+            group_by: GroupBy::Address,
+            key: None,
+            inbox_only: false,
+            category: None,
+            since: None,
+            search: None,
+            offset: 0,
+            limit: 10,
+        };
+        let page = engine.list_messages(query).await.unwrap();
+        let shown = page.messages.iter().filter(|m| m.seen).count();
+        let gmail = fixture.mail.edit(EMAIL, |m| m.messages.values().filter(|m| m.seen).count());
+        assert_eq!(shown, gmail);
+        shown
+    };
+    assert_eq!(seen().await, 1);
+    assert_eq!(engine.set_seen(selection.clone(), true).await.unwrap(), 3);
+    assert_eq!(seen().await, 3);
+
+    // El corte llega tras el primer lote: lo ya marcado se ve al momento.
+    let mut events = engine.subscribe();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.script = vec![None, None, None, Some(ErrorCode::Network)];
+    });
+    let error = engine.set_seen(selection.clone(), false).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Network);
+    assert_eq!(seen().await, 2);
+    while !matches!(events.recv().await.unwrap(), EngineEvent::SendersChanged) {}
+    assert_eq!(engine.set_seen(selection, false).await.unwrap(), 3);
+    assert_eq!(seen().await, 0);
     engine.shutdown().await;
 }
 
