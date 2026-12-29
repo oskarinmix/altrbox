@@ -28,12 +28,12 @@
       },
       (error) => { failure = errorText(error); },
     );
-    const checkDay = () => session.checkDay();
-    const timer = setInterval(checkDay, 30_000);
-    document.addEventListener("visibilitychange", checkDay);
+    const update = () => session.updatePeriod();
+    const timer = setInterval(update, 30_000);
+    document.addEventListener("visibilitychange", update);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", checkDay);
+      document.removeEventListener("visibilitychange", update);
       stop();
     };
   });

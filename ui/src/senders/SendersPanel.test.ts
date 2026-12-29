@@ -397,14 +397,14 @@ test("«Hoy» pide solo lo recibido desde medianoche y limpia la selección", as
   }));
   await found("c@tienda.test");
   await user.click(box("a@tienda.test"));
-  session.showToday(true);
+  session.show("today");
   expect(session.selected).toEqual([]);
   await waitFor(() => expect(addresses()).toEqual(["a@tienda.test", "b@tienda.test"]));
   expect(queries(backend).at(-1)).toMatchObject({ inboxOnly: true, since: midnight });
   expect(screen.queryByRole("checkbox", { name: "Solo recibidos" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Dominio" }));
   await found("2 direcciones");
-  session.showToday(false);
+  session.show(null);
   await found("3 direcciones");
   expect(queries(backend).at(-1)).toMatchObject({ inboxOnly: false, since: null });
 });
@@ -434,7 +434,7 @@ test("la categoría filtra los grupos, también por dominio y en «Hoy», y quit
   expect(session.selected).toEqual([]);
   await user.click(screen.getByRole("radio", { name: "Dominio" }));
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ groupBy: "domain", category: "promotions" }));
-  session.showToday(true);
+  session.show("today");
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ category: "promotions", inboxOnly: true }));
   await user.click(screen.getByRole("radio", { name: "Foros" }));
   await screen.findByText(/No hay nada en esta categoría/);

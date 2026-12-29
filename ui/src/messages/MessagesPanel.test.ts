@@ -192,8 +192,8 @@ test("«Hoy» muestra los correos de todos y limita la papelera a hoy", async ()
     ],
   });
   const { session, user } = await setup(null, backend);
-  session.showToday(true);
-  const list = await screen.findByRole("list", { name: "Correos de hoy" });
+  session.show("today");
+  const list = await screen.findByRole("list", { name: "Correos: Hoy" });
   await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
   expect(screen.getByRole("heading")).toHaveTextContent("Hoy");
   expect(within(list).getByText(SHOP)).toBeInTheDocument();
@@ -204,13 +204,13 @@ test("«Hoy» muestra los correos de todos y limita la papelera a hoy", async ()
   session.focused = (await groups(backend, session.scope)).find((g) => g.key === SHOP)!;
   await user.click(await screen.findByRole("button", { name: "A la papelera" }));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText(/Solo los correos de hoy/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/Solo los correos recibidos desde el .* a las 00:00/)).toBeInTheDocument();
   expect(within(dialog).queryByRole("radio", { name: /Anteriores/ })).not.toBeInTheDocument();
   await within(dialog).findByText(/Total: 1 correo/);
   await user.click(within(dialog).getByRole("button", { name: /^Mandar 1/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  await user.click(screen.getByRole("button", { name: "Ver todo lo de hoy" }));
-  await waitFor(() => expect(within(screen.getByRole("list", { name: "Correos de hoy" })).getAllByRole("listitem")).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "Ver todo: Hoy" }));
+  await waitFor(() => expect(within(screen.getByRole("list", { name: "Correos: Hoy" })).getAllByRole("listitem")).toHaveLength(1));
 });
 
 test("una dirección dentro de un dominio se pide y se borra por dirección", async () => {
@@ -306,8 +306,8 @@ test("con filtro marca solo lo encontrado, y se puede desmarcar", async () => {
 
 test("en «Hoy», sin grupo elegido, lo encontrado se puede marcar y mandar", async () => {
   const { session, user } = await setup(null);
-  session.showToday(true);
-  const list = await screen.findByRole("list", { name: "Correos de hoy" });
+  session.show("today");
+  const list = await screen.findByRole("list", { name: "Correos: Hoy" });
   await waitFor(() => expect(within(list).getAllByRole("listitem").length).toBeGreaterThan(0));
   const word = within(list).getAllByRole("listitem")[0]!.querySelector(".subject")!.textContent!;
   await user.type(screen.getByRole("searchbox"), word);
@@ -415,18 +415,18 @@ test("sin poder cargar las etiquetas se puede escribir el nombre", async () => {
 test("una categoría lista los correos de todos, y sus acciones no salen de ella", async () => {
   const { backend, session, group, user } = await setup(null);
   session.category = "promotions";
-  const list = await screen.findByRole("list", { name: "Correos de la categoría" });
+  const list = await screen.findByRole("list", { name: "Correos: Promociones" });
   await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(100));
   expect(screen.getByRole("heading")).toHaveTextContent("Promociones");
   expect(screen.getByText("150 correos")).toBeInTheDocument();
   expect(lists(backend).at(-1)).toMatchObject({ key: null, category: "promotions", inboxOnly: false, since: null });
 
   // También en «Hoy», y al elegir un remitente dentro de ella.
-  session.showToday(true);
+  session.show("today");
   await screen.findByRole("heading", { name: "Hoy · Promociones" });
   await waitFor(() => expect(lists(backend).at(-1)).toMatchObject({ category: "promotions", inboxOnly: true }));
   expect(lists(backend).at(-1)!.since).not.toBeNull();
-  session.showToday(false);
+  session.show(null);
   session.focused = group(SHOP);
   await screen.findByRole("button", { name: "Ver todo: Promociones" });
   await waitFor(() => expect(rows()).toHaveLength(100));
@@ -435,4 +435,28 @@ test("una categoría lista los correos de todos, y sus acciones no salen de ella
   await waitFor(() => expect(backend.calls.some((c) => c.method === "previewTrash")).toBe(true));
   const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
   expect(selection).toMatchObject({ category: "promotions", target: { type: "senders", keys: [SHOP] } });
+});
+
+test("un periodo muestra solo lo suyo y, al avanzar, conserva lo marcado que sigue dentro", async () => {
+  const [sample] = sampleMessages();
+  const now = Math.floor(Date.now() / 1000);
+  const mail = (id: number, hours: number) =>
+    ({ ...sample!, id, subject: `Correo ${id}`, date: now - hours * 3600, inInbox: true, flagged: false });
+  const backend = createMockBackend({ messages: [mail(1, 1), mail(2, 23.5), mail(3, 30), mail(4, 100), mail(5, 200)] });
+  const { session, user } = await setup(null, backend);
+  const shown = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").length;
+  session.show("week");
+  await waitFor(() => expect(shown("Correos: Últimos 7 días")).toBe(4));
+  session.show("threeDays");
+  await waitFor(() => expect(shown("Correos: Últimos 3 días")).toBe(3));
+  session.show("day");
+  await waitFor(() => expect(shown("Correos: Últimas 24 horas")).toBe(2));
+  await user.click(screen.getByRole("button", { name: "Marcar todos" }));
+  await screen.findByRole("button", { name: "Mandar 2 a la papelera" });
+
+  const later = vi.spyOn(Date, "now").mockReturnValue((now + 3600) * 1000);
+  session.updatePeriod();
+  await waitFor(() => expect(shown("Correos: Últimas 24 horas")).toBe(1));
+  await screen.findByRole("button", { name: "Mandar 1 a la papelera" });
+  later.mockRestore();
 });

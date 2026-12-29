@@ -7,8 +7,16 @@ export type SenderEntry = SenderGroup & {
   parent?: string;
 };
 
-/** Medianoche local, en segundos. */
-const startOfDay = (): number => new Date().setHours(0, 0, 0, 0) / 1000;
+/** «Hoy» empieza a medianoche; los demás cuentan horas hacia atrás desde ahora. */
+export const periods = ["today", "day", "threeDays", "week"] as const;
+export type Period = (typeof periods)[number];
+const DAYS = { day: 1, threeDays: 3, week: 7 };
+/** Cada cuánto avanza el límite de los periodos que cuentan desde ahora, en segundos. */
+const STEP = 300;
+
+/** Inicio del periodo, en segundos. */
+const startOf = (period: Period): number =>
+  period === "today" ? new Date().setHours(0, 0, 0, 0) / 1000 : Math.floor(Date.now() / 1000) - DAYS[period] * 86_400;
 
 /** Estado que comparten los paneles. Lo demás vive dentro de cada panel. */
 export class Session {
@@ -17,11 +25,11 @@ export class Session {
   accountId = $state<number | null>(null);
   groupBy = $state<GroupBy>("address");
   inboxOnly = $state(false);
-  /** `null`: todas. Vale igual en «Hoy» y en todo el correo. */
+  /** `null`: todas. Vale igual en los periodos y en todo el correo. */
   category = $state<Category | null>(null);
-  /** Pestaña «Hoy»: solo lo recibido hoy que sigue en Recibidos. */
-  today = $state(false);
-  private day = $state(startOfDay());
+  /** Pestaña de un periodo: solo lo recibido en él que sigue en Recibidos. `null`: todo el correo. */
+  period = $state<Period | null>(null);
+  private cutoff = $state(0);
   /** Remitente cuyos correos se ven a la derecha. */
   focused = $state<SenderEntry | null>(null);
   /** Remitentes marcados para acciones en bloque. Un dominio y sus direcciones nunca van a la vez. */
@@ -42,10 +50,16 @@ export class Session {
   get scope(): Pick<SenderQuery, "accountIds" | "inboxOnly" | "category" | "since"> {
     return {
       accountIds: this.accountIds,
-      inboxOnly: this.today || this.inboxOnly,
+      inboxOnly: this.period !== null || this.inboxOnly,
       category: this.category,
-      since: this.today ? this.day : null,
+      since: this.period === null ? null : this.cutoff,
     };
+  }
+
+  /** Identifica la vista. El límite de un periodo avanza sin que la vista sea otra. */
+  get view(): string {
+    const { since: _, ...rest } = this.scope;
+    return JSON.stringify([rest, this.period]);
   }
 
   /** Cómo nombrar esas filas ante el backend. Si se mezclan niveles, por dirección. */
@@ -56,19 +70,21 @@ export class Session {
     return { groupBy: nested > 0 ? "address" : this.groupBy, keys: entries.map((entry) => entry.key) };
   }
 
-  showToday(today: boolean): void {
-    if (today === this.today) return;
-    this.day = startOfDay();
-    this.today = today;
+  show(period: Period | null): void {
+    if (period === this.period) return;
+    if (period) this.cutoff = startOf(period);
+    this.period = period;
     this.clearSelection();
   }
 
-  /** Tras medianoche, «Hoy» pasa a ser el día nuevo. */
-  checkDay(): void {
-    const day = startOfDay();
-    if (day === this.day) return;
-    this.day = day;
-    if (this.today) this.clearSelection();
+  /** Pone al día el inicio del periodo. Tras medianoche, «Hoy» pasa a ser el día nuevo. */
+  updatePeriod(): void {
+    if (!this.period) return;
+    const start = startOf(this.period);
+    if (this.period === "today" ? start === this.cutoff : start - this.cutoff < STEP) return;
+    this.cutoff = start;
+    if (this.period === "today") this.clearSelection();
+    this.revision++;
   }
 
   /** Devuelve la función para dejar de escuchar. */

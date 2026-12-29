@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { AppError, GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
-  import { categoryName, errorText, formatCount, formatDate, formatTime } from "../lib/format";
+  import { categoryName, errorText, formatCount, formatDate, formatTime, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
@@ -44,16 +44,16 @@
   let labelNotice = $state<{ text: string; failed: boolean } | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
-  /** Sin remitente elegido, «Hoy» y las categorías muestran los de todos (`null`). */
+  /** Sin remitente elegido, los periodos y las categorías muestran los de todos (`null`). */
   const source = $derived.by(() => {
-    if (!session.focused) return session.today || session.category ? { key: null, groupBy: session.groupBy } : undefined;
+    if (!session.focused) return session.period || session.category ? { key: null, groupBy: session.groupBy } : undefined;
     const { groupBy, keys } = session.sendersOf([session.focused]);
     return { key: keys[0]!, groupBy };
   });
   const everyone = $derived(source?.key === null);
   /** Cambia solo cuando la lista pasa a ser otra, no al refrescarse. */
   const view = $derived(
-    source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.scope]),
+    source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.view]),
   );
   /** Con filtro, todo se refiere a la lista que se ve, no a los remitentes marcados. */
   const filtering = $derived(source !== undefined && filter !== null);
@@ -76,7 +76,7 @@
   const emails = (n: number) => `${formatCount(n)} ${n === 1 ? t("email", "correo") : t("emails", "correos")}`;
   /** Lo que se ve sin elegir remitente. */
   const place = $derived(
-    [session.today && t("Today", "Hoy"), session.category && categoryName(session.category)].filter(Boolean).join(" · "),
+    [session.period && periodTitle(session.period), session.category && categoryName(session.category)].filter(Boolean).join(" · "),
   );
   const title = $derived.by(() => {
     if (session.selected.length > 0 && !filtering)
@@ -84,6 +84,8 @@
     return session.focused ? nameOf(session.focused) : place;
   });
 
+  /** La hora si es de hoy. */
+  const formatRecent = (date: number) => (date >= new Date().setHours(0, 0, 0, 0) / 1000 ? formatTime(date) : formatDate(date));
   const subject = (row: MessageRow) => row.subject || t("(no subject)", "(sin asunto)");
 
   const query = (offset: number) => ({
@@ -297,7 +299,7 @@
             {#if !settling}{formatCount(total)} {total === 1 ? t("found", "encontrado") : t("found", "encontrados")}{:else}{t("Searching…", "Buscando…")}{/if}
           </p>
         {:else if chosen.length === 0}
-          <p class="muted num">{emails(total)} {session.today || session.inboxOnly ? t("in your inbox", "en Recibidos") : ""}</p>
+          <p class="muted num">{emails(total)} {session.period || session.inboxOnly ? t("in your inbox", "en Recibidos") : ""}</p>
         {:else if session.selected.length === 0}
           <p class="muted num">{emails(chosenCount)}</p>
         {:else if session.focused}
@@ -306,7 +308,7 @@
       </div>
       <div class="actions">
         {#if session.focused && place}
-          <button onclick={() => (session.focused = null)}><Icon name={session.today ? "calendar" : "mail"} /> {session.category ? t(`Show all: ${place}`, `Ver todo: ${place}`) : t("Show all of today", "Ver todo lo de hoy")}</button>
+          <button onclick={() => (session.focused = null)}><Icon name={session.period ? "calendar" : "mail"} /> {t(`Show all: ${place}`, `Ver todo: ${place}`)}</button>
         {/if}
         <button class="danger" onclick={() => (trash = target())} disabled={affected === 0}>
           <Icon name="trash" />
@@ -356,7 +358,7 @@
         {#if !source}
           <p class="state muted">{t("Click a sender to see their emails.", "Pulsa un remitente para ver sus correos.")}</p>
         {:else}
-          <ul aria-label={everyone ? (session.today ? t("Today's emails", "Correos de hoy") : t("Emails in this category", "Correos de la categoría")) : t("Emails from this sender", "Correos del remitente")}>
+          <ul aria-label={everyone ? t(`Emails: ${place}`, `Correos: ${place}`) : t("Emails from this sender", "Correos del remitente")}>
             {#each rows as row (row.id)}
               <li class={{ selected: checked.has(row.id) }}>
                 <input
@@ -370,7 +372,7 @@
                   <span class={["subject", { unread: !row.seen }]}>{subject(row)}</span>
                   {#if row.transactional}<span class="warning" role="img" aria-label={t("Looks like a receipt, order or code", "Parece un recibo, pedido o código")} title={t("Looks like a receipt, order or code", "Parece un recibo, pedido o código")}><Icon name="warning" size={14} /></span>{/if}
                   {#if row.flagged}<span class="warning" role="img" aria-label={t("Starred", "Destacado")} title={t("Starred", "Destacado")}><Icon name="star" size={14} filled /></span>{/if}
-                  <span class="date muted num">{session.today ? formatTime(row.date) : formatDate(row.date)}</span>
+                  <span class="date muted num">{session.period ? formatRecent(row.date) : formatDate(row.date)}</span>
                 </button>
               </li>
             {/each}
@@ -384,7 +386,7 @@
             <p class="state muted">{t("Loading…", "Cargando…")}</p>
           {:else if rows.length === 0}
             <p class="state muted">
-              {filtering ? t("No email matches your search.", "Ningún correo coincide con la búsqueda.") : everyone ? (session.category ? t("Nothing here in this category.", "No hay nada en esta categoría.") : t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.")) : t("No emails left from this sender.", "No quedan correos de este remitente.")}
+              {filtering ? t("No email matches your search.", "Ningún correo coincide con la búsqueda.") : everyone ? (session.category ? t("Nothing here in this category.", "No hay nada en esta categoría.") : t("Nothing from this period is left in your inbox.", "No queda nada de este periodo en Recibidos.")) : t("No emails left from this sender.", "No quedan correos de este remitente.")}
             </p>
           {:else if rows.length < total}
             <p class="state"><button onclick={more}>{t("Load more", "Cargar más")}</button></p>
@@ -425,7 +427,7 @@
     accountIds={unsubscribe.accountIds}
     groupBy={unsubscribe.groupBy}
     keys={unsubscribe.keys}
-    today={unsubscribe.since !== null}
+    recent={unsubscribe.since !== null}
     onclose={unsubscribeClosed}
   />
 {/if}

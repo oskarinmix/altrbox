@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import type { Account, AppError, Backend, Category, MessageSearch, TrashPreview, TrashScope, TrashSelection, TrashTarget } from "../lib/api";
-  import { categoryName, errorText, formatCount, formatSize } from "../lib/format";
+  import { categoryName, errorText, formatCount, formatDate, formatSize, formatTime } from "../lib/format";
   import { t } from "../lib/locale.svelte";
 
   type Target =
@@ -14,7 +14,7 @@
     inboxOnly: boolean;
     /** Con categoría, solo se mandan los suyos. */
     category: Category | null;
-    /** Con fecha, solo se mandan los de hoy. */
+    /** Con fecha, solo se mandan los recibidos desde entonces. */
     since: number | null;
     /** Con filtro, solo se manda lo encontrado. */
     search: MessageSearch | null;
@@ -125,7 +125,7 @@
   <p class="muted">{t("Gmail keeps trash for 30 days.", "Gmail conserva la papelera 30 días.")}</p>
 
   {#if target.type === "senders"}
-    {#if since !== null}<p>{t("Only today's emails that are still in your inbox. Older mail is not touched.", "Solo los correos de hoy que siguen en Recibidos. Lo anterior no se toca.")}</p>{/if}
+    {#if since !== null}<p>{t(`Only emails received since ${formatDate(since)}, ${formatTime(since)} that are still in your inbox. Older mail is not touched.`, `Solo los correos recibidos desde el ${formatDate(since)} a las ${formatTime(since)} que siguen en Recibidos. Lo anterior no se toca.`)}</p>{/if}
     {#if category}<p>{t(`Only emails in ${categoryName(category)}.`, `Solo los correos de ${categoryName(category)}.`)}</p>{/if}
     {#if search}
       <p>

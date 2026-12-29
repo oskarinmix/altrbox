@@ -28,14 +28,18 @@ test("desde Ajustes se elige una cuenta o todas y se limpia la selección", asyn
   expect(screen.queryByRole("button", { name: /^Solo/ })).toBeNull();
 });
 
-test("cambia entre todo el correo y hoy", async () => {
+test("cambia entre todo el correo y los periodos", async () => {
   const { session } = await setup(TopBar);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Hoy" }));
-  expect(session.today).toBe(true);
+  expect(session.period).toBe("today");
   expect(screen.getByRole("button", { name: "Hoy" })).toHaveAttribute("aria-current", "page");
+  for (const [name, period] of [["1 día", "day"], ["3 días", "threeDays"], ["1 semana", "week"]] as const) {
+    await user.click(screen.getByRole("button", { name }));
+    expect(session.period).toBe(period);
+  }
   await user.click(screen.getByRole("button", { name: "Todo el correo" }));
-  expect(session.today).toBe(false);
+  expect(session.period).toBeNull();
 });
 
 test("muestra el progreso del análisis y lo quita al terminar", async () => {

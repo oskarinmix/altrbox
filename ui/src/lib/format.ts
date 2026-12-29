@@ -1,5 +1,6 @@
 import type { AppError, Category, ErrorCode } from "./api";
 import { locale, t } from "./locale.svelte";
+import type { Period } from "./session.svelte";
 
 const numbers = { en: new Intl.NumberFormat("en"), es: new Intl.NumberFormat("es") };
 export const formatCount = (value: number): string => numbers[locale.current].format(value);
@@ -35,6 +36,15 @@ const CATEGORIES: Record<Category, [en: string, es: string]> = {
 export const categories = Object.keys(CATEGORIES) as Category[];
 /** Con los nombres que usa Gmail. */
 export const categoryName = (category: Category): string => t(...CATEGORIES[category]);
+
+const PERIODS: Record<Period, { tab: [en: string, es: string]; title: [en: string, es: string] }> = {
+  today: { tab: ["Today", "Hoy"], title: ["Today", "Hoy"] },
+  day: { tab: ["1 day", "1 día"], title: ["Last 24 hours", "Últimas 24 horas"] },
+  threeDays: { tab: ["3 days", "3 días"], title: ["Last 3 days", "Últimos 3 días"] },
+  week: { tab: ["1 week", "1 semana"], title: ["Last 7 days", "Últimos 7 días"] },
+};
+export const periodTab = (period: Period): string => t(...PERIODS[period].tab);
+export const periodTitle = (period: Period): string => t(...PERIODS[period].title);
 
 const ERRORS: Record<ErrorCode, [en: string, es: string]> = {
   auth_failed: [

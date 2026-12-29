@@ -163,7 +163,7 @@
 
   let view: string | null = null;
   $effect(() => {
-    const next = JSON.stringify([session.scope, session.groupBy]);
+    const next = JSON.stringify([session.view, session.groupBy]);
     // Leídos aquí para que cambiarlos repita la consulta.
     void [search, sort, descending];
     untrack(() => {
@@ -326,8 +326,8 @@
           <label><input type="radio" value="domain" bind:group={session.groupBy} /> {t("Domain", "Dominio")}</label>
         </span>
       </fieldset>
-      {#if session.today}
-        <span class="muted">{t("Today's inbox", "Recibidos de hoy")}</span>
+      {#if session.period}
+        <span class="muted">{t("Inbox only", "Solo recibidos")}</span>
       {:else}
         <label><input type="checkbox" bind:checked={session.inboxOnly} /> {t("Inbox only", "Solo recibidos")}</label>
       {/if}
@@ -380,8 +380,8 @@
         {t("No sender matches your search.", "Ningún remitente coincide con la búsqueda.")}
       {:else if session.category}
         {t("Nothing here in this category. Right after an update, Grust sorts your mail during the next refresh.", "No hay nada en esta categoría. Recién actualizada la app, Grust clasifica el correo en la próxima sincronización.")}
-      {:else if session.today}
-        {t("Nothing from today is left in your inbox.", "No queda nada de hoy en Recibidos.")}
+      {:else if session.period}
+        {t("Nothing from this period is left in your inbox.", "No queda nada de este periodo en Recibidos.")}
       {:else}
         {t("No senders yet.", "Todavía no hay remitentes.")}
       {/if}

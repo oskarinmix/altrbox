@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Account } from "../lib/api";
-  import { errorText, formatTime } from "../lib/format";
+  import { errorText, formatTime, periodTab, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
-  import { useSession } from "../lib/session.svelte";
+  import { periods, useSession } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
   import Settings from "./Settings.svelte";
 
@@ -38,6 +38,7 @@
 
   async function sync() {
     failure = null;
+    session.updatePeriod();
     requested = true;
     const shown = new Promise((resolve) => setTimeout(resolve, MIN_SPIN));
     try {
@@ -57,12 +58,14 @@
 
 <div class="bar">
   <nav aria-label={t("View", "Vista")}>
-    <button aria-current={session.today ? undefined : "page"} onclick={() => session.showToday(false)}>
+    <button aria-current={session.period ? undefined : "page"} onclick={() => session.show(null)}>
       <Icon name="mail" /> {t("All mail", "Todo el correo")}
     </button>
-    <button aria-current={session.today ? "page" : undefined} onclick={() => session.showToday(true)}>
-      <Icon name="calendar" /> {t("Today", "Hoy")}
-    </button>
+    {#each periods as period (period)}
+      <button aria-current={session.period === period ? "page" : undefined} onclick={() => session.show(period)} title={periodTitle(period)}>
+        {#if period === "today"}<Icon name="calendar" />{/if} {periodTab(period)}
+      </button>
+    {/each}
   </nav>
 
   {#if only && session.accounts.length > 1}
