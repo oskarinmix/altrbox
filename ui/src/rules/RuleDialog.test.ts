@@ -165,3 +165,24 @@ test("en Ajustes se desactiva, se borra con confirmación y se desbloquea", asyn
   await user.click(await screen.findByRole("button", { name: `Desbloquear ${NEWS}` }));
   await waitFor(async () => expect(await backend.listRules()).toHaveLength(0));
 });
+
+test("«Marcar todos» lleva a la regla también los remitentes que aún no se han cargado", async () => {
+  const backend = createMockBackend();
+  const real = backend.listMessages;
+  // Más de una página, con un remitente que solo aparece en la segunda.
+  backend.listMessages = async (query) => {
+    const [row] = (await real({ ...query, offset: 0, limit: 1 })).messages;
+    const all = Array.from({ length: 150 }, (_, n) => ({
+      ...row!, id: 1000 + n, flagged: false, address: n < 149 ? "banco.uno@example.com" : "ultimo@example.org",
+    }));
+    return { messages: all.slice(query.offset, query.offset + query.limit), total: all.length };
+  };
+  const session = new Session(backend);
+  await session.start();
+  session.period = "week";
+  render(TestHarness, { session });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Marcar todos" }));
+  await user.click(await screen.findByRole("button", { name: "Regla" }));
+  expect(senders()).toHaveValue("banco.uno@example.com\nultimo@example.org");
+});

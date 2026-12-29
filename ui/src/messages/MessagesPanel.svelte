@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap } from "svelte/reactivity";
   import type { AppError, GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
   import { categoryName, errorText, formatCount, formatDate, formatTime, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
@@ -26,7 +26,8 @@
   let exclude = $state(false);
   /** Es otro objeto cada vez que cambia lo que se busca. */
   const filter = $derived<MessageSearch | null>(search ? { text: search, exclude } : null);
-  const checked = new SvelteSet<number>();
+  /** Los marcados y la dirección de cada uno: puede haberlos más allá de lo cargado en `rows`. */
+  const checked = new SvelteMap<number, string>();
   /** Destacados que «Marcar todos» dejó sin marcar. */
   let starred = $state(0);
   let marking = $state(false);
@@ -78,7 +79,7 @@
   const ruleSenders = $derived.by(() => {
     const keys = chosen.length > 0
       ? session.sendersOf(chosen).keys
-      : reading ? [reading.address] : rows.filter((row) => checked.has(row.id)).map((row) => row.address);
+      : reading ? [reading.address] : [...checked.values()];
     return [...new Set(keys.filter(Boolean))];
   });
 
@@ -132,7 +133,7 @@
       const all = rows.length < total ? await everything() : rows;
       if (list !== view || wanted !== filter) return;
       const plain = all.filter((row) => !row.flagged);
-      for (const row of plain) checked.add(row.id);
+      for (const row of plain) checked.set(row.id, row.address);
       starred = all.filter((row) => row.flagged && !checked.has(row.id)).length;
     } catch (error) {
       if (list === view && wanted === filter) failure = errorText(error);
@@ -172,11 +173,11 @@
       total = count;
       let present = new Set(next.map((row) => row.id));
       // Puede haber marcados más allá de lo cargado.
-      if (next.length < count && [...checked].some((id) => !present.has(id))) {
+      if (next.length < count && [...checked.keys()].some((id) => !present.has(id))) {
         present = new Set((await everything()).map((row) => row.id));
         if (mine !== latest) return;
       }
-      for (const id of checked) if (!present.has(id)) checked.delete(id);
+      for (const id of checked.keys()) if (!present.has(id)) checked.delete(id);
     } catch (error) {
       if (mine !== latest) return;
       failure = errorText(error);
@@ -249,7 +250,7 @@
       target: reading
         ? { type: "messages", ids: [reading.id] }
         : checked.size > 0
-          ? { type: "messages", ids: [...checked] }
+          ? { type: "messages", ids: [...checked.keys()] }
           : { type: "senders", ...session.sendersOf(chosen) },
     };
   }
@@ -481,7 +482,7 @@
                   type="checkbox"
                   aria-label={t(`Select “${subject(row)}”`, `Marcar «${subject(row)}»`)}
                   checked={checked.has(row.id)}
-                  onchange={(event) => (event.currentTarget.checked ? checked.add(row.id) : checked.delete(row.id))}
+                  onchange={(event) => (event.currentTarget.checked ? checked.set(row.id, row.address) : checked.delete(row.id))}
                 />
                 <button data-id={row.id} onclick={() => (reading = row)}>
                   {#if row.seen}<span class="dot"></span>{:else}<span class="dot new" role="img" aria-label={t("Not opened", "Sin abrir")} title={t("Not opened", "Sin abrir")}></span>{/if}

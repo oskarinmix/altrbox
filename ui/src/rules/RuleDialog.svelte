@@ -317,7 +317,7 @@
         <p>
           <strong class="num">{t(`${emails(preview.total)} already here`, `${emails(preview.total)} que ya están`)}</strong>
           {#if preview.kept > 0}
-            <span class="muted num">· {t(`${formatCount(preview.kept)} more are kept (starred, protected${keepTransactional ? " or receipts" : ""})`, `otros ${formatCount(preview.kept)} se conservan (destacados, protegidos${keepTransactional ? " o recibos" : ""})`)}</span>
+            <span class="muted num">· {t(`${formatCount(preview.kept)} more kept (starred, protected${keepTransactional ? " or receipts" : ""})`, `${formatCount(preview.kept)} más ${preview.kept === 1 ? "se conserva" : "se conservan"} (destacados, protegidos${keepTransactional ? " o recibos" : ""})`)}</span>
           {/if}
         </p>
         {#if preview.samples.length > 0}

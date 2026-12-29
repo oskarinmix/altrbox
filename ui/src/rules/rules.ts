@@ -5,7 +5,8 @@ import { t } from "../lib/locale.svelte";
 /** Dominios en los que escribe cualquiera: enteros no pueden ir a la papelera. Núcleo: `sender.rs`. */
 const PERSONAL = new Set(
   ("gmail.com googlemail.com outlook.com outlook.es hotmail.com hotmail.es live.com msn.com yahoo.com yahoo.es " +
-    "ymail.com icloud.com me.com mac.com aol.com proton.me protonmail.com gmx.com gmx.net gmx.es mail.com zoho.com fastmail.com").split(" "),
+    "ymail.com icloud.com me.com mac.com aol.com proton.me protonmail.com gmx.com gmx.net gmx.es mail.com zoho.com fastmail.com " +
+    "hey.com tutanota.com yandex.com qq.com 163.com").split(" "),
 );
 
 /** Uno por línea, o separados por comas, puntos y coma o espacios. Sin repetidos. */

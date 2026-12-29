@@ -1,6 +1,6 @@
 # Grust
 
-Grust es un cliente de correo de escritorio para macOS, Windows y Linux. Agrupa el correo de Gmail por remitente para ver quién llena el buzón, mandar a la papelera en bloque y gestionar bajas.
+Grust es un cliente de correo de escritorio para macOS, Windows y Linux. Agrupa el correo de Gmail por remitente para ver quién llena el buzón, mandar a la papelera en bloque, archivar, bloquear remitentes y gestionar bajas. Las reglas etiquetan, archivan o borran solas lo que llega; solo funcionan con Grust abierto.
 
 No borra nada de forma definitiva: los correos van a la papelera de Gmail, que los conserva 30 días.
 
