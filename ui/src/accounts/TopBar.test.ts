@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { MessageRow } from "../lib/api";
 import { createMockBackend, sampleAccounts } from "../lib/mockBackend";
 import TopBar from "./TopBar.svelte";
 import { called, setup } from "./testing";
@@ -133,4 +134,33 @@ test("reconecta la cuenta que lo necesita", async () => {
   expect(called(backend, "reconnectAccount")).toEqual([[2, "secreto"]]);
   expect(session.accounts[1]?.status).toBe("ok");
   expect(screen.queryByRole("button", { name: /Reconectar/ })).toBeNull();
+});
+
+test("cada pestaña dice cuántos correos se verían al pulsarla", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const mail = (id: number, days: number, address = "a@x.test", inInbox = true): MessageRow => ({
+    id, accountId: 1, address, name: null, subject: "Hola", date: now - days * 86_400, size: 1,
+    seen: true, flagged: false, inInbox, transactional: false,
+  });
+  const messages = [mail(1, 0), mail(2, 2), mail(3, 5, "a@tienda.test"), mail(4, 30), mail(5, 0, "b@x.test", false)];
+  const { backend, session } = await setup(TopBar, { backend: createMockBackend({ messages }) });
+  const tab = (name: string) => screen.getByRole("button", { name });
+  const names = ["Todo el correo", "Hoy", "1 día", "3 días", "1 semana"];
+  const shown = () => names.map((name) => tab(name).querySelector(".count")?.textContent);
+  await vi.waitFor(() => expect(shown()).toEqual(["5", "1", "1", "2", "3"]));
+  expect(tab("Hoy")).toHaveAccessibleDescription("1 correo");
+  expect(tab("Todo el correo")).toHaveAccessibleDescription("5 correos");
+  expect(called(backend, "countMessages")).toHaveLength(1);
+  // Siguen la categoría elegida.
+  session.category = "promotions";
+  await vi.waitFor(() => expect(shown()).toEqual(["1", "0", "0", "0", "1"]));
+});
+
+test("si no se puede contar, no se enseñan números ni errores", async () => {
+  const backend = createMockBackend();
+  backend.failNext("countMessages", "storage");
+  await setup(TopBar, { backend });
+  await vi.waitFor(() => expect(called(backend, "countMessages")).toHaveLength(1));
+  expect(document.querySelector(".count")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
