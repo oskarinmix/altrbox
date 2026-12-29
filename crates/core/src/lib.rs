@@ -5,6 +5,7 @@ pub mod error;
 pub mod fakes;
 pub mod label;
 pub mod ports;
+pub mod rules;
 pub mod sender;
 #[cfg(feature = "fakes")]
 pub mod store_contract;

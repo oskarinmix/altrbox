@@ -12,6 +12,9 @@ export function formatSize(bytes: number): string {
   return `${value.toLocaleString(locale.current, { maximumFractionDigits: 1 })} ${unit}`;
 }
 
+export const emailCount = (value: number): string =>
+  `${formatCount(value)} ${value === 1 ? t("email", "correo") : t("emails", "correos")}`;
+
 /** "26 dic" o "Dec 26" este año; con el año en otros. */
 export function formatDate(seconds: number, now = new Date()): string {
   const date = new Date(seconds * 1000);

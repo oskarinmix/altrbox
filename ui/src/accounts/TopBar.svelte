@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Account } from "../lib/api";
-  import { errorText, formatTime, periodTab, periodTitle } from "../lib/format";
+  import { emailCount, errorText, formatCount, formatTime, periodTab, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { periods, useSession } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
@@ -58,12 +58,20 @@
 
 <div class="bar">
   <nav aria-label={t("View", "Vista")}>
-    <button aria-current={session.period ? undefined : "page"} onclick={() => session.show(null)}>
-      <Icon name="mail" /> {t("All mail", "Todo el correo")}
-    </button>
-    {#each periods as period (period)}
-      <button aria-current={session.period === period ? "page" : undefined} onclick={() => session.show(period)} title={periodTitle(period)}>
-        {#if period === "today"}<Icon name="calendar" />{/if} {periodTab(period)}
+    {#each [null, ...periods] as period (period)}
+      {const total = $derived(session.tabCount(period))}
+      <!-- El número va como descripción: el nombre de la pestaña no cambia con cada correo. -->
+      <button aria-current={session.period === period ? "page" : undefined} onclick={() => session.show(period)}
+        title={period ? periodTitle(period) : undefined} aria-describedby={total === undefined ? undefined : `tab-${period ?? "all"}`}
+      >
+        <span class="label">
+          {#if period === null}<Icon name="mail" />{:else if period === "today"}<Icon name="calendar" />{/if}
+          {period ? periodTab(period) : t("All mail", "Todo el correo")}
+        </span>
+        {#if total !== undefined}
+          <span class="count num" aria-hidden="true">{formatCount(total)}</span>
+          <span id="tab-{period ?? "all"}" hidden>{emailCount(total)}</span>
+        {/if}
       </button>
     {/each}
   </nav>
@@ -110,6 +118,10 @@
     min-height: 48px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
     color: var(--muted);
   }
+  /* El número va debajo: la pestaña no se ensancha y la barra cabe en una fila. */
+  nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px; white-space: nowrap; }
+  .label { display: inline-flex; align-items: center; gap: 6px; line-height: 18px; }
+  .count { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--muted); }
   nav button[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
   .chip { min-height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; background: var(--selected); }
   .end { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; }

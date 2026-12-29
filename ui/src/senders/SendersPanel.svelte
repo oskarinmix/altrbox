@@ -23,6 +23,8 @@
   let search = $state("");
   let sort = $state<SenderSort>("count");
   let descending = $state(true);
+  /** Solo los que casi nunca se abren. */
+  let suggested = $state(false);
 
   let groups = $state.raw<SenderGroup[]>([]);
   let totalGroups = $state(0);
@@ -58,6 +60,7 @@
     ...session.scope,
     groupBy: session.groupBy,
     search: text || null,
+    suggested,
     sort,
     descending,
     offset,
@@ -113,10 +116,8 @@
     if (!running && !failure && nearEnd && groups.length > 0 && groups.length < totalGroups) void load("more");
   }
 
-  /** Actualiza marcados y enfocado; quita los que ya no existen. */
-  async function reconcile(rows: SenderGroup[], current: number) {
-    const chosen = [...session.selected, ...(session.focused ? [session.focused] : [])];
-    const wanted = new Set(chosen.map((g) => g.key));
+  /** Los remitentes de `wanted` que siguen existiendo; `null` si la petición quedó vieja. */
+  async function find(rows: SenderGroup[], wanted: string[], query: SenderQuery, more: boolean, current: number) {
     const fresh = new Map<string, SenderEntry>();
     const add = (group: SenderGroup) => {
       if (fresh.has(group.key)) return;
@@ -126,27 +127,46 @@
       if (group.addresses.length === 1 && !fresh.has(group.addresses[0]!)) fresh.set(group.addresses[0]!, group);
     };
     rows.forEach(add);
-    const missing = () => [...wanted].some((key) => !fresh.has(key));
+    const missing = () => wanted.some((key) => !fresh.has(key));
     // Puede que sigan existiendo fuera de la búsqueda o de las páginas cargadas.
-    if (missing() && (search || rows.length < totalGroups)) {
+    if (more && missing()) {
       let offset = 0;
       let total = 1;
       while (missing() && offset < total) {
-        const page = await session.backend.listSenders(request(offset, 100_000, ""));
-        if (current !== sequence) return;
+        const page = await session.backend.listSenders({ ...query, offset });
+        if (current !== sequence) return null;
         if (page.groups.length === 0) break;
         page.groups.forEach(add);
         offset += page.groups.length;
         total = page.totalGroups;
       }
     }
-    const update = (group: SenderEntry): SenderEntry[] => {
-      const found = fresh.get(group.key);
+    return fresh;
+  }
+
+  /** Actualiza marcados y enfocado; quita los que ya no existen. */
+  async function reconcile(rows: SenderGroup[], current: number) {
+    const chosen = [...session.selected, ...(session.focused ? [session.focused] : [])];
+    const wanted = new Set(chosen.map((g) => g.key));
+    const everything = request(0, 100_000, "");
+    const fresh = await find(rows, [...wanted], everything, search !== "" || rows.length < totalGroups, current);
+    if (!fresh) return;
+    // Abrir un correo puede sacar al remitente de las sugerencias: se sigue viendo mientras exista.
+    // Las marcas no se conservan, para no actuar sobre filas que ya no se ven.
+    let focused = fresh;
+    const key = session.focused?.key;
+    if (everything.suggested && key !== undefined && !fresh.has(key)) {
+      const found = await find([], [key], { ...everything, suggested: false }, true, current);
+      if (!found) return;
+      focused = found;
+    }
+    const update = (group: SenderEntry, from: Map<string, SenderEntry>): SenderEntry[] => {
+      const found = from.get(group.key);
       // Lo marcado durante la consulta se deja como está.
       return found ? [found] : wanted.has(group.key) ? [] : [group];
     };
-    session.selected = unique(session.selected.flatMap(update));
-    if (session.focused) session.focused = update(session.focused)[0] ?? null;
+    session.selected = unique(session.selected.flatMap((group) => update(group, fresh)));
+    if (session.focused) session.focused = update(session.focused, focused)[0] ?? null;
   }
 
   function toTop() {
@@ -163,7 +183,7 @@
 
   let view: string | null = null;
   $effect(() => {
-    const next = JSON.stringify([session.view, session.groupBy]);
+    const next = JSON.stringify([session.view, session.groupBy, suggested]);
     // Leídos aquí para que cambiarlos repita la consulta.
     void [search, sort, descending];
     untrack(() => {
@@ -312,9 +332,11 @@
     <fieldset class="chips">
       <legend>{t("Category", "Categoría")}</legend>
       {#each [null, ...categories] as category (category)}
+        {const total = $derived(session.categoryCount(category))}
         <label>
           <input type="radio" value={category} bind:group={session.category} />
           {category ? categoryName(category) : t("All", "Todas")}
+          {#if total !== undefined}<span class="count muted num">{formatCount(total)}</span>{/if}
         </label>
       {/each}
     </fieldset>
@@ -331,7 +353,13 @@
       {:else}
         <label><input type="checkbox" bind:checked={session.inboxOnly} /> {t("Inbox only", "Solo recibidos")}</label>
       {/if}
+      <label><input type="checkbox" bind:checked={suggested} /> {t("Rarely opened", "Casi nunca los abres")}</label>
     </div>
+    {#if suggested}
+      <p class="hint muted">
+        {t("5 or more emails, 9 in 10 never opened. Pinned and protected senders are left out.", "5 correos o más, 9 de cada 10 sin abrir. No salen los fijados ni los protegidos.")}
+      </p>
+    {/if}
     <div class="controls">
       <button type="button" onclick={markLoaded} disabled={groups.length === 0}>
         <Icon name="check" /> {t("Select all loaded", "Marcar todos los cargados")}</button>
@@ -378,6 +406,8 @@
         {t("Loading senders…", "Cargando remitentes…")}
       {:else if search}
         {t("No sender matches your search.", "Ningún remitente coincide con la búsqueda.")}
+      {:else if suggested}
+        {t("Good news: there is no sender here that you rarely open.", "Buena noticia: aquí no hay remitentes que casi nunca abras.")}
       {:else if session.category}
         {t("Nothing here in this category. Right after an update, Grust sorts your mail during the next refresh.", "No hay nada en esta categoría. Recién actualizada la app, Grust clasifica el correo en la próxima sincronización.")}
       {:else if session.period}
@@ -400,6 +430,8 @@
   .segments label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
   .chips { flex-wrap: wrap; gap: 4px; }
   .chips legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .count { font-size: 12px; font-weight: 400; }
+  .hint { margin: 0; font-size: 12px; }
   .chips label { min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 14px; cursor: pointer; }
   .chips label:has(:checked) { background: var(--selected); border-color: var(--accent); font-weight: 600; }
   .chips label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }

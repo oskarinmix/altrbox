@@ -255,6 +255,16 @@ impl MailSession for FakeSession {
             Ok(())
         })
     }
+    async fn set_in_inbox(&mut self, uids: &[u32], in_inbox: bool) -> Result<()> {
+        self.call("set_in_inbox", |m| {
+            for uid in uids {
+                if let Some(message) = m.messages.get_mut(uid) {
+                    message.in_inbox = in_inbox;
+                }
+            }
+            Ok(())
+        })
+    }
     async fn move_to_trash(&mut self, uids: &[u32], _trash: &str) -> Result<()> {
         self.call("move_to_trash", |m| {
             if !m.supports_move {
@@ -291,6 +301,9 @@ impl MailSession for FakeSession {
 #[derive(Clone)]
 struct Saved {
     row: MessageRow,
+    gmail_id: u64,
+    /// Recién llegado: ninguna regla lo ha mirado aún.
+    queued: bool,
     category: Option<Category>,
     unsubscribe: Option<UnsubscribeHeaders>,
 }
@@ -312,6 +325,9 @@ struct Data {
     unsubscribed: HashMap<(AccountId, String), i64>,
     protected: BTreeSet<String>,
     pinned: BTreeSet<String>,
+    rules: BTreeMap<RuleId, Rule>,
+    /// Correos que Grust mandó a la papelera, por su identificador de Gmail.
+    trashed: BTreeSet<(AccountId, u64)>,
 }
 
 #[derive(Default)]
@@ -498,6 +514,7 @@ impl Store for FakeStore {
         let mut d = self.0.lock().unwrap();
         d.accounts.remove(&id).ok_or_else(not_found)?;
         d.unsubscribed.retain(|(account, _), _| *account != id);
+        d.trashed.retain(|(account, _)| *account != id);
         Ok(d.drop_account_items(id))
     }
 
@@ -514,9 +531,9 @@ impl Store for FakeStore {
                 .messages
                 .values()
                 .find(|s| s.row.account_id == id && s.row.uid == m.uid)
-                .map(|s| (s.row.id, s.category));
+                .map(|s| (s.row.id, s.category, s.queued));
             let row = MessageRow {
-                id: existing.map_or_else(|| d.id(), |(id, _)| id),
+                id: existing.map_or_else(|| d.id(), |(id, ..)| id),
                 account_id: id,
                 uid: m.uid,
                 address: sender::normalize_address(&m.from_address),
@@ -529,8 +546,12 @@ impl Store for FakeStore {
                 in_inbox: m.in_inbox,
                 transactional: sender::looks_transactional(&m.subject),
             };
-            let category = existing.and_then(|(_, category)| category);
-            let saved = Saved { row, category, unsubscribe: m.unsubscribe.clone() };
+            let (category, queued) = match existing {
+                Some((_, category, queued)) => (category, queued),
+                None => (None, state.backfill_done && !d.trashed.contains(&(id, m.gmail_id))),
+            };
+            let unsubscribe = m.unsubscribe.clone();
+            let saved = Saved { row, gmail_id: m.gmail_id, queued, category, unsubscribe };
             d.messages.insert(saved.row.id, saved);
         }
         d.sync.insert(id, *state);
@@ -588,6 +609,9 @@ impl Store for FakeStore {
     fn list_senders(&self, q: &SenderQuery) -> Result<SenderPage> {
         let d = self.0.lock().unwrap();
         let mut groups = d.group(q, q.group_by);
+        if q.suggested {
+            groups.retain(sender::is_suggestion);
+        }
         if let Some(text) =
             q.search.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
         {
@@ -616,6 +640,13 @@ impl Store for FakeStore {
             .collect();
         Ok(MessagePage { total: rows.len() as u32, messages: page(rows, q.offset, q.limit) })
     }
+    fn count_messages(&self, scopes: &[MailScope]) -> Result<Vec<u32>> {
+        let d = self.0.lock().unwrap();
+        let count = |s: &MailScope| {
+            d.visible(s.account_ids.as_deref(), s.inbox_only, s.category, s.since).len() as u32
+        };
+        Ok(scopes.iter().map(count).collect())
+    }
     fn message(&self, id: MessageId) -> Result<MessageRow> {
         self.0.lock().unwrap().messages.get(&id).map(|m| m.row.clone()).ok_or_else(not_found)
     }
@@ -624,6 +655,15 @@ impl Store for FakeStore {
         for id in ids {
             if let Some(message) = data.messages.get_mut(id) {
                 message.row.seen = seen;
+            }
+        }
+        Ok(())
+    }
+    fn set_in_inbox(&self, ids: &[MessageId], in_inbox: bool) -> Result<()> {
+        let mut data = self.0.lock().unwrap();
+        for id in ids {
+            if let Some(message) = data.messages.get_mut(id) {
+                message.row.in_inbox = in_inbox;
             }
         }
         Ok(())
@@ -747,7 +787,9 @@ impl Store for FakeStore {
         saved.recount();
         if state == ItemState::Moved {
             for id in ids {
-                d.messages.remove(id);
+                if let Some(message) = d.messages.remove(id) {
+                    d.trashed.insert((message.row.account_id, message.gmail_id));
+                }
                 d.bodies.remove(id);
             }
         }
@@ -827,6 +869,43 @@ impl Store for FakeStore {
             d.pinned.insert(key.to_owned());
         } else {
             d.pinned.remove(key);
+        }
+        Ok(())
+    }
+
+    fn list_rules(&self) -> Result<Vec<Rule>> {
+        Ok(self.0.lock().unwrap().rules.values().cloned().collect())
+    }
+    fn save_rule(&self, id: Option<RuleId>, draft: &RuleDraft) -> Result<Rule> {
+        let mut d = self.0.lock().unwrap();
+        let (id, applied) = match id {
+            Some(id) => (id, d.rules.get(&id).ok_or_else(not_found)?.applied),
+            None => (d.id(), 0),
+        };
+        let rule = Rule { id, applied, draft: draft.clone() };
+        d.rules.insert(id, rule.clone());
+        Ok(rule)
+    }
+    fn delete_rule(&self, id: RuleId) -> Result<()> {
+        self.0.lock().unwrap().rules.remove(&id);
+        Ok(())
+    }
+    fn rule_queue(&self, id: AccountId) -> Result<Vec<MessageRow>> {
+        let d = self.0.lock().unwrap();
+        let visible = d.visible(Some(&[id]), false, None, None);
+        Ok(visible.into_iter().filter(|m| m.queued).map(|m| m.row.clone()).collect())
+    }
+    fn finish_rules(&self, ids: &[MessageId], applied: &[(RuleId, u32)]) -> Result<()> {
+        let mut d = self.0.lock().unwrap();
+        for id in ids {
+            if let Some(message) = d.messages.get_mut(id) {
+                message.queued = false;
+            }
+        }
+        for (id, count) in applied {
+            if let Some(rule) = d.rules.get_mut(id) {
+                rule.applied += count;
+            }
         }
         Ok(())
     }

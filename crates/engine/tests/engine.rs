@@ -44,6 +44,10 @@ impl Fixture {
             events.recv().await.unwrap(),
             EngineEvent::SyncProgress { finished: true, .. }
         ) {}
+        while !matches!(
+            events.recv().await.unwrap(),
+            EngineEvent::SyncStatus { running: false, error: None, .. }
+        ) {}
         (engine, account)
     }
 
@@ -858,6 +862,9 @@ impl MailSession for SlowSession {
     async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()> {
         self.0.set_seen(uids, seen).await
     }
+    async fn set_in_inbox(&mut self, uids: &[u32], in_inbox: bool) -> Result<()> {
+        self.0.set_in_inbox(uids, in_inbox).await
+    }
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
         self.0.move_to_trash(uids, trash).await
     }
@@ -1103,5 +1110,222 @@ async fn categories_follow_gmail_and_are_optional() {
     fixture.mail.edit(EMAIL, |mail| assert_eq!(mail.calls[3], "categories"));
     assert_eq!(engine.list_senders(senders(GroupBy::Domain)).await.unwrap().total_messages, 5);
     assert_eq!(count(Category::Primary).await, 1);
+    engine.shutdown().await;
+}
+
+fn rule(action: RuleAction) -> RuleDraft {
+    RuleDraft { enabled: true, senders: vec![SENDER.into()], search: None, action }
+}
+
+async fn sync_rules(engine: &Engine, events: &mut tokio::sync::broadcast::Receiver<EngineEvent>) {
+    engine.sync_now().await.unwrap();
+    loop {
+        if let EngineEvent::SyncStatus { running: false, error, .. } = events.recv().await.unwrap()
+        {
+            assert_eq!(error, None);
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn organizes_new_mail_but_not_initial_scan_or_disabled_rules() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    fixture
+        .store
+        .save_rule(
+            None,
+            &rule(RuleAction::Organize {
+                label: Some("Compras".into()),
+                archive: true,
+                mark_seen: true,
+            }),
+        )
+        .unwrap();
+    let (engine, _) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    fixture.mail.edit(EMAIL, |mail| {
+        let mut incoming = message(2, SENDER, "Oferta nueva", 2);
+        incoming.in_inbox = true;
+        mail.messages.insert(2, incoming);
+    });
+    sync_rules(&engine, &mut events).await;
+    fixture.mail.edit(EMAIL, |mail| {
+        assert!(mail.labels["Compras"].iter().copied().eq([2]));
+        assert!(!mail.messages[&2].in_inbox);
+        assert!(mail.messages[&2].seen);
+    });
+    let saved = engine.list_rules().await.unwrap().remove(0);
+    assert_eq!(saved.applied, 1);
+    let mut disabled = saved.draft;
+    disabled.enabled = false;
+    engine.save_rule(Some(saved.id), disabled).await.unwrap();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.insert(3, message(3, SENDER, "Oferta nueva", 3));
+    });
+    sync_rules(&engine, &mut events).await;
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
+    fixture.mail.edit(EMAIL, |mail| assert!(!mail.labels["Compras"].contains(&3)));
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn rule_trash_keeps_protected_flagged_and_transactional_and_can_be_undone() {
+    let fixture = Fixture::with_messages(Vec::new());
+    let (engine, _) = fixture.seeded().await;
+    let draft = RuleDraft {
+        senders: vec!["example.test".into()],
+        ..rule(RuleAction::Trash { keep_transactional: true })
+    };
+    let saved = engine.save_rule(None, draft.clone()).await.unwrap();
+    engine.save_rule(None, draft.clone()).await.unwrap();
+    engine.set_sender_protected(vec!["protected@example.test".into()], true).await.unwrap();
+    let mut events = engine.subscribe();
+    fixture.mail.edit(EMAIL, |mail| {
+        let mut flagged = message(2, SENDER, "Oferta", 2);
+        flagged.flagged = true;
+        for row in [
+            message(1, SENDER, "Oferta", 1),
+            flagged,
+            message(3, SENDER, "Factura", 3),
+            message(4, "protected@example.test", "Oferta", 4),
+        ] {
+            mail.messages.insert(row.uid, row);
+        }
+    });
+    sync_rules(&engine, &mut events).await;
+    let operations = engine.list_operations().await.unwrap();
+    assert_eq!(operations.len(), 1);
+    assert_eq!(operations[0].total, 1);
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
+    engine.undo_operation(operations[0].id).await.unwrap();
+    let preview = engine.preview_rule(draft).await.unwrap();
+    assert_eq!((preview.total, preview.kept), (1, 3));
+    assert_eq!(preview.samples.len(), 1);
+    sync_rules(&engine, &mut events).await;
+    assert!(engine.list_operations().await.unwrap().is_empty());
+    assert_eq!(engine.apply_rule(saved.id).await.unwrap(), 1);
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cut_after_labeling_retries_without_counting_twice() {
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
+    let (engine, account) = fixture.seeded().await;
+    let saved = engine
+        .save_rule(
+            None,
+            rule(RuleAction::Organize {
+                label: Some("Compras".into()),
+                archive: true,
+                mark_seen: true,
+            }),
+        )
+        .await
+        .unwrap();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.calls.clear();
+        mail.messages.insert(2, message(2, SENDER, "Oferta", 2));
+        // Exploración, etiqueta y corte al archivar.
+        mail.script = vec![None; 9];
+        mail.script.push(Some(ErrorCode::Network));
+    });
+    let mut events = engine.subscribe();
+    engine.sync_now().await.unwrap();
+    loop {
+        if let EngineEvent::SyncStatus { running: false, error, .. } = events.recv().await.unwrap()
+        {
+            assert_eq!(error, Some(ErrorCode::Network));
+            break;
+        }
+    }
+    assert_eq!(fixture.store.sync_state(account.id).unwrap().highest_uid, Some(2));
+    assert_eq!(fixture.store.rule_queue(account.id).unwrap().len(), 1);
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 0);
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.last().unwrap(), "set_in_inbox");
+        assert!(mail.labels["Compras"].contains(&2));
+    });
+    tokio::time::advance(Duration::from_secs(3)).await;
+    loop {
+        if let EngineEvent::SyncStatus { running: false, error, .. } = events.recv().await.unwrap()
+        {
+            assert_eq!(error, None);
+            break;
+        }
+    }
+    assert!(fixture.store.rule_queue(account.id).unwrap().is_empty());
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
+
+    // Un rechazo definitivo de Gmail consume la cola sin sumar la regla.
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.insert(3, message(3, SENDER, "Oferta", 3));
+        mail.script = vec![None; 8];
+        mail.script.push(Some(ErrorCode::InvalidInput));
+    });
+    sync_rules(&engine, &mut events).await;
+    assert!(fixture.store.rule_queue(account.id).unwrap().is_empty());
+    let rules = engine.list_rules().await.unwrap();
+    assert_eq!((rules[0].id, rules[0].applied), (saved.id, 1));
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.calls.last().unwrap(), "add_label");
+        assert!(mail.messages[&3].in_inbox);
+    });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn rescued_gmail_id_is_not_trashed_again() {
+    let fixture = Fixture::with_messages(vec![]);
+    let (engine, account) = fixture.seeded().await;
+    engine.save_rule(None, rule(RuleAction::Trash { keep_transactional: false })).await.unwrap();
+    fixture.mail.edit(EMAIL, |mail| {
+        mail.messages.insert(1, message(1, SENDER, "Oferta", 1));
+    });
+    let mut events = engine.subscribe();
+    sync_rules(&engine, &mut events).await;
+    assert_eq!(completed(&engine, &mut events).await.moved, 1);
+    fixture.mail.edit(EMAIL, |mail| {
+        let mut rescued = mail.trash.pop().unwrap();
+        rescued.uid = 2;
+        mail.messages.insert(2, rescued);
+    });
+    sync_rules(&engine, &mut events).await;
+    assert!(fixture.store.rule_queue(account.id).unwrap().is_empty());
+    assert!(engine.list_operations().await.unwrap().is_empty());
+    assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn inbox_changes_return_only_changed_ids_and_counts_follow_the_scope() {
+    let mut archived = message(2, SENDER, "Oferta", 2);
+    archived.in_inbox = false;
+    let fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1), archived]);
+    let (engine, account) = fixture.seeded().await;
+    let mut selection = MessageSelection {
+        account_ids: Some(vec![account.id]),
+        inbox_only: false,
+        category: None,
+        since: None,
+        search: None,
+        target: SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![SENDER.into()] },
+    };
+    let scope = MailScope {
+        account_ids: Some(vec![account.id]),
+        inbox_only: true,
+        category: None,
+        since: None,
+    };
+    let all = MailScope { inbox_only: false, ..scope.clone() };
+    assert_eq!(engine.count_messages(vec![scope.clone(), all.clone()]).await.unwrap(), [1, 2]);
+    let changed = engine.set_in_inbox(selection.clone(), false).await.unwrap();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(engine.count_messages(vec![scope.clone(), all]).await.unwrap(), [0, 2]);
+    assert!(engine.set_in_inbox(selection.clone(), false).await.unwrap().is_empty());
+    selection.target = SelectionTarget::Messages { ids: changed.clone() };
+    assert_eq!(engine.set_in_inbox(selection, true).await.unwrap(), changed);
+    assert_eq!(engine.count_messages(vec![scope]).await.unwrap(), [1]);
     engine.shutdown().await;
 }

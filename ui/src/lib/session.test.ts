@@ -1,8 +1,8 @@
 import { expect, test, vi } from "vitest";
-import type { SenderGroup } from "./api";
+import type { MailScope, SenderGroup } from "./api";
 import { createMockBackend } from "./mockBackend";
 import { errorText, formatSize } from "./format";
-import { Session } from "./session.svelte";
+import { COUNT_GAP, Session } from "./session.svelte";
 
 test("la sesión carga cuentas y reacciona a los eventos", async () => {
   const backend = createMockBackend();
@@ -22,7 +22,7 @@ test("la sesión carga cuentas y reacciona a los eventos", async () => {
 test("la papelera simulada oculta, deshace y ejecuta", async () => {
   const backend = createMockBackend({ undoMs: 5 });
   const query = {
-    accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, sort: "count",
+    accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, suggested: false, sort: "count",
     descending: true, offset: 0, limit: 50,
   } as const;
   const count = async () => (await backend.listSenders(query)).totalMessages;
@@ -90,6 +90,93 @@ test("1 día, 3 días y 1 semana cuentan desde ahora y avanzan sin quitar lo ele
     expect(session.revision).toBe(revision + 1);
     expect(session.view).toBe(view);
     expect(session.selected).toEqual([chosen]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** Sesión con los recuentos retenidos hasta llamar a su puerta. */
+async function counting() {
+  const backend = createMockBackend();
+  const real = backend.countMessages;
+  const requests: { scopes: MailScope[]; answer: () => Promise<unknown> }[] = [];
+  backend.countMessages = (scopes) =>
+    new Promise((resolve) =>
+      requests.push({ scopes, answer: async () => { resolve(await real(scopes)); await vi.advanceTimersByTimeAsync(0); } }),
+    );
+  const session = new Session(backend);
+  const stop = await session.start();
+  await vi.advanceTimersByTimeAsync(0);
+  return { backend, session, stop, requests };
+}
+
+test("los avisos seguidos se juntan y no hay dos recuentos a la vez", async () => {
+  vi.useFakeTimers();
+  try {
+    const { backend, stop, requests } = await counting();
+    const change = async () => {
+      backend.emit({ type: "sendersChanged" });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.scopes).toHaveLength(11);
+    await change();
+    await change();
+    await vi.advanceTimersByTimeAsync(COUNT_GAP * 3);
+    expect(requests).toHaveLength(1);
+    await requests[0]!.answer();
+    await change();
+    expect(requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(COUNT_GAP);
+    expect(requests).toHaveLength(2);
+    await requests[1]!.answer();
+    await vi.advanceTimersByTimeAsync(COUNT_GAP * 3);
+    expect(requests).toHaveLength(2);
+    stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("una respuesta de otra vista no se enseña, y cambiar de vista no espera la pausa", async () => {
+  vi.useFakeTimers();
+  try {
+    const { session, stop, requests } = await counting();
+    session.category = "social";
+    await vi.advanceTimersByTimeAsync(0);
+    await requests[0]!.answer();
+    expect(session.tabCount(null)).toBeUndefined();
+    expect(requests).toHaveLength(2);
+    await requests[1]!.answer();
+    expect(session.tabCount(null)).toBe(85);
+    session.category = null;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toHaveLength(3);
+    stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("la pestaña abierta cuenta desde el mismo momento que su lista, y las demás avanzan con la hora", async () => {
+  vi.useFakeTimers({ now: new Date(2026, 0, 10, 15, 0) });
+  try {
+    const { session, stop, requests } = await counting();
+    await requests[0]!.answer();
+    session.show("week");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests.at(-1)!.scopes[4]).toEqual(session.scope);
+    await requests.at(-1)!.answer();
+    session.show(null);
+    await vi.advanceTimersByTimeAsync(0);
+    await requests.at(-1)!.answer();
+    const count = requests.length;
+    await vi.advanceTimersByTimeAsync(360_000);
+    session.updatePeriod();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toHaveLength(count + 1);
+    expect(requests.at(-1)!.scopes[2]!.since).toBe(Date.now() / 1000 - 86_400);
+    stop();
   } finally {
     vi.useRealTimers();
   }

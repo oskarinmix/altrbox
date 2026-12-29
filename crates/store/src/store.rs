@@ -152,8 +152,11 @@ impl Store for SqliteStore {
                     "INSERT INTO messages (
                         account_id, uid, gmail_id, from_name, from_address, domain_key, subject,
                         date, size, seen, flagged, in_inbox, transactional,
-                        list_unsubscribe, list_unsubscribe_post, dkim_pass
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                        list_unsubscribe, list_unsubscribe_post, dkim_pass, rule_pending
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                         ?17 AND NOT EXISTS (
+                             SELECT 1 FROM trashed_gmail_ids WHERE account_id = ?1 AND gmail_id = ?3
+                         ))
                      ON CONFLICT(account_id, uid) DO UPDATE SET
                         gmail_id = excluded.gmail_id,
                         from_name = excluded.from_name,
@@ -199,7 +202,8 @@ impl Store for SqliteStore {
                         i64::from(sender::looks_transactional(&message.subject)),
                         unsub,
                         unsub_post,
-                        dkim
+                        dkim,
+                        state.backfill_done
                     ])
                     .map_err(storage)?;
             }
@@ -359,6 +363,9 @@ impl Store for SqliteStore {
         drop(inner);
         let group = |by| sorted_groups(&visible, &marks, &unsubscribed, query, by);
         let mut groups = group(query.group_by);
+        if query.suggested {
+            groups.retain(sender::is_suggestion);
+        }
         if let Some(text) =
             query.search.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
         {
@@ -642,6 +649,12 @@ impl Store for SqliteStore {
         }
         recount(&tx, id)?;
         if state == ItemState::Moved {
+            run_for_ids(
+                &tx,
+                "INSERT OR IGNORE INTO trashed_gmail_ids (account_id, gmail_id)
+                 SELECT account_id, gmail_id FROM messages WHERE id IN",
+                ids,
+            )?;
             run_for_ids(&tx, "DELETE FROM messages WHERE id IN", ids)?;
         }
         tx.commit().map_err(storage)?;
@@ -764,6 +777,131 @@ impl Store for SqliteStore {
         };
         self.lock()?.conn.execute(sql, [key]).map_err(storage)?;
         Ok(())
+    }
+
+    fn count_messages(&self, scopes: &[MailScope]) -> Result<Vec<u32>> {
+        let inner = self.lock()?;
+        let mut stmt = inner
+            .conn
+            .prepare(&format!(
+                "SELECT COUNT(*) FROM messages m
+             WHERE m.date >= ?1 AND (?2 IS NULL OR m.category = ?2)
+               AND (?3 = 0 OR m.in_inbox = 1)
+               AND (?4 IS NULL OR m.account_id IN (SELECT value FROM json_each(?4)))
+               AND {HIDDEN}"
+            ))
+            .map_err(storage)?;
+        scopes
+            .iter()
+            .map(|scope| {
+                let accounts = scope
+                    .account_ids
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(storage)?;
+                stmt.query_row(
+                    params![
+                        scope.since.unwrap_or(i64::MIN),
+                        scope.category.map(Category::name),
+                        scope.inbox_only,
+                        accounts
+                    ],
+                    |row| row.get(0),
+                )
+                .map_err(storage)
+            })
+            .collect()
+    }
+
+    fn set_in_inbox(&self, ids: &[MessageId], in_inbox: bool) -> Result<()> {
+        let mut inner = self.lock()?;
+        let tx = inner.conn.transaction().map_err(storage)?;
+        let in_inbox = u8::from(in_inbox);
+        run_for_ids(&tx, &format!("UPDATE messages SET in_inbox = {in_inbox} WHERE id IN"), ids)?;
+        tx.commit().map_err(storage)
+    }
+
+    fn list_rules(&self) -> Result<Vec<Rule>> {
+        let inner = self.lock()?;
+        let mut stmt = inner
+            .conn
+            .prepare("SELECT id, definition, applied FROM rules ORDER BY id")
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?)))
+            .map_err(storage)?;
+        rows.map(|row| {
+            let (id, definition, applied) = row.map_err(storage)?;
+            let draft = serde_json::from_str(&definition)
+                .map_err(|_| storage("definición de regla ilegible"))?;
+            Ok(Rule { id, applied, draft })
+        })
+        .collect()
+    }
+
+    fn save_rule(&self, id: Option<RuleId>, draft: &RuleDraft) -> Result<Rule> {
+        let inner = self.lock()?;
+        let definition = serde_json::to_string(draft).map_err(storage)?;
+        let (id, applied) = match id {
+            Some(id) => {
+                let applied = inner
+                    .conn
+                    .query_row(
+                        "UPDATE rules SET definition = ?1 WHERE id = ?2 RETURNING applied",
+                        params![definition, id],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(storage)?
+                    .ok_or_else(not_found)?;
+                (id, applied)
+            }
+            None => {
+                inner
+                    .conn
+                    .execute("INSERT INTO rules (definition) VALUES (?1)", [definition])
+                    .map_err(storage)?;
+                (inner.conn.last_insert_rowid(), 0)
+            }
+        };
+        Ok(Rule { id, applied, draft: draft.clone() })
+    }
+
+    fn delete_rule(&self, id: RuleId) -> Result<()> {
+        self.lock()?.conn.execute("DELETE FROM rules WHERE id = ?1", [id]).map_err(storage)?;
+        Ok(())
+    }
+
+    fn rule_queue(&self, id: AccountId) -> Result<Vec<MessageRow>> {
+        let inner = self.lock()?;
+        let mut stmt = inner
+            .conn
+            .prepare(&format!(
+                "SELECT m.id, m.account_id, m.uid, m.from_address, m.from_name, m.subject, m.date,
+                    m.size, m.seen, m.flagged, m.in_inbox, m.transactional
+             FROM messages m
+             WHERE m.account_id = ?1 AND m.rule_pending = 1 AND {HIDDEN}
+             ORDER BY m.date DESC, m.uid DESC, m.id DESC"
+            ))
+            .map_err(storage)?;
+        let rows = stmt.query_map([id], message_from_row).map_err(storage)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(storage)
+    }
+
+    fn finish_rules(&self, ids: &[MessageId], applied: &[(RuleId, u32)]) -> Result<()> {
+        let mut inner = self.lock()?;
+        let tx = inner.conn.transaction().map_err(storage)?;
+        run_for_ids(&tx, "UPDATE messages SET rule_pending = 0 WHERE id IN", ids)?;
+        {
+            let mut stmt = tx
+                .prepare("UPDATE rules SET applied = applied + ?1 WHERE id = ?2")
+                .map_err(storage)?;
+            for (id, count) in applied {
+                stmt.execute(params![count, id]).map_err(storage)?;
+            }
+        }
+        tx.commit().map_err(storage)
     }
 }
 

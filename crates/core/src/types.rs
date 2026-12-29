@@ -6,6 +6,7 @@ pub type AccountId = i64;
 /// Identificador local de un correo, estable mientras no cambie UIDVALIDITY.
 pub type MessageId = i64;
 pub type OperationId = i64;
+pub type RuleId = i64;
 
 /// Texto secreto. `Debug` no lo muestra y no se puede serializar.
 #[derive(Clone, PartialEq, Eq)]
@@ -170,6 +171,18 @@ impl Category {
     }
 }
 
+/// Correos que se ven en una pestaña o categoría.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailScope {
+    pub account_ids: Option<Vec<AccountId>>,
+    pub inbox_only: bool,
+    /// `None`: todas, también lo que aún no está clasificado.
+    pub category: Option<Category>,
+    /// Solo los recibidos desde esta fecha.
+    pub since: Option<i64>,
+}
+
 /// `account_ids = None` significa todas las cuentas.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,6 +196,8 @@ pub struct SenderQuery {
     pub since: Option<i64>,
     /// Busca en nombre y dirección, sin distinguir mayúsculas.
     pub search: Option<String>,
+    /// Solo los que casi nunca se abren (`sender::is_suggestion`).
+    pub suggested: bool,
     pub sort: SenderSort,
     pub descending: bool,
     pub offset: u32,
@@ -232,7 +247,7 @@ pub struct SenderPage {
 
 /// Correos con todas estas palabras en el asunto o el remitente, o justo los demás.
 /// Va en una pieza: perder `exclude` mandaría a la papelera lo contrario de lo pedido.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageSearch {
     /// Sin palabras no se filtra nada, tampoco con `exclude`.
@@ -467,9 +482,9 @@ pub struct OperationItem {
     pub state: ItemState,
 }
 
-// ---------- Etiquetar y marcar como abiertos ----------
+// ---------- Etiquetar, archivar y marcar como abiertos ----------
 
-/// Lo mismo que se puede mandar a la papelera. Etiquetar y marcar no mueven ni borran,
+/// Lo mismo que se puede mandar a la papelera. Etiquetar, archivar y marcar no borran nada,
 /// así que alcanzan también a destacados y protegidos.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -489,6 +504,59 @@ pub struct MessageSelection {
 pub enum SelectionTarget {
     Senders { group_by: GroupBy, keys: Vec<String> },
     Messages { ids: Vec<MessageId> },
+}
+
+// ---------- Reglas ----------
+
+/// Se aplica a los correos que llegan, en todas las cuentas. También se guarda así, en JSON.
+/// `rules::clean_rule` la valida.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleDraft {
+    pub enabled: bool,
+    /// Direcciones, o dominios con sus subdominios. Basta con uno. Vacío: cualquiera.
+    pub senders: Vec<String>,
+    pub search: Option<MessageSearch>,
+    pub action: RuleAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RuleAction {
+    /// Nunca se lleva destacados ni protegidos. Bloquear a un remitente es una regla así.
+    Trash {
+        /// Conserva lo que parece un recibo, pedido o código.
+        keep_transactional: bool,
+    },
+    /// Hace al menos una de las tres cosas.
+    Organize {
+        /// Se crea si no existe.
+        label: Option<String>,
+        archive: bool,
+        mark_seen: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub id: RuleId,
+    /// A cuántos correos recién llegados se ha aplicado.
+    pub applied: u32,
+    #[serde(flatten)]
+    pub draft: RuleDraft,
+}
+
+/// Lo que haría con los correos que ya están.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RulePreview {
+    /// Sin contar los de `kept`.
+    pub total: u32,
+    /// Coinciden, pero no irían a la papelera: destacados, protegidos y, si toca, recibos.
+    pub kept: u32,
+    /// Los más nuevos de `total`, hasta cinco.
+    pub samples: Vec<MessageRow>,
 }
 
 // ---------- Bajas ----------

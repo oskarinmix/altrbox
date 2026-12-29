@@ -11,7 +11,7 @@ export function stubDialog(): void {
 
 export async function groups(backend: MockBackend, over: Partial<SenderQuery> = {}): Promise<SenderGroup[]> {
   const page = await backend.listSenders({
-    accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, sort: "count",
+    accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, suggested: false, sort: "count",
     descending: true, offset: 0, limit: 100, ...over,
   });
   return page.groups;

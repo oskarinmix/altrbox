@@ -259,6 +259,22 @@ La etapa 1 está lista cuando:
 
 ### Etapa 2: filtros e IA
 
+**Hecho en esta etapa: reglas, bloqueo, archivar, sugerencias y contadores**
+
+- **Regla.** Condiciones: remitentes (direcciones, o dominios con sus subdominios; basta con uno) y texto que el asunto o el remitente contienen o no contienen. Si hay las dos, se cumplen las dos. Una regla solo con «no contiene», sin remitentes, se rechaza: alcanzaría a casi todo.
+- **Acción.** O bien mandar a la papelera, o bien organizar: etiquetar, archivar y marcar como abierto, en cualquier combinación. Vale para todas las cuentas.
+- **Papelera automática.** Nunca se lleva destacados ni protegidos. Por defecto conserva lo que parece un recibo, pedido o código; se puede desactivar en cada regla. No se admite un dominio personal entero (`gmail.com`). Pasa por la misma cola que el borrado manual, con su plazo para deshacer.
+- **Bloquear** a un remitente es crear una regla de papelera con él, y mandar también lo que ya hay si se deja marcado. Se desbloquea borrando la regla.
+- **Cuándo.** Al final de cada sincronización, con Grust abierto, y solo sobre los correos llegados desde la anterior. Lo que llega con Grust cerrado se mira al abrirlo. El primer análisis de una cuenta no aplica reglas. Cada correo se mira una vez: cambiar una regla no afecta a lo ya mirado.
+- **Correos que ya están.** Al guardar una regla se ve a cuántos afectaría, con ejemplos, y se elige si aplicarla también a ellos.
+- **Rescates.** Grust recuerda el identificador de Gmail de lo que mandó a la papelera. Si el usuario lo saca de ahí, ninguna regla vuelve a tocarlo.
+- **Fallos.** Un corte repite la regla en la siguiente sincronización; etiquetar, archivar y marcar se pueden repetir. Si Gmail rechaza la etiqueta, la regla se salta y el correo se sincroniza igual.
+- **Archivar** quita `\Inbox` con `X-GM-LABELS`; el correo sigue en Todos. Se puede deshacer desde el aviso.
+- **Sugerencias.** Filtro de la lista de remitentes: al menos 5 correos y 9 de cada 10 sin abrir, sin fijados ni protegidos. No usa IA ni borra nada: solo enseña a quién mirar.
+- **Contadores.** Cada pestaña y cada categoría enseña cuántos correos se verían al pulsarla, con los demás filtros como están.
+
+**Pendiente**
+
 - Reglas por remitente, dominio o asunto, con acciones de etiquetar, archivar, marcar como leído o mandar a la papelera. Muestran una vista previa antes de activarse.
 - Funcionan mientras Grust está abierto. Para filtros permanentes en Gmail se añadirá, de forma opcional, el inicio de sesión de Google.
 - Bloquear a un remitente será una regla más.

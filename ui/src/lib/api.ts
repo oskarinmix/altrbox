@@ -13,7 +13,13 @@ export type GroupBy = "address" | "domain";
 export type SenderSort = "count" | "size" | "lastDate" | "name";
 /** Pestañas de Gmail. Cada correo está en una sola; recién llegado puede no tener aún. */
 export type Category = "primary" | "promotions" | "social" | "updates" | "forums";
-/** En los filtros, `category: null` son todas. */
+/** Correos que se ven en una pestaña o categoría. `category: null` son todas. */
+export interface MailScope {
+  accountIds: number[] | null;
+  inboxOnly: boolean;
+  category: Category | null;
+  since: number | null;
+}
 export interface SenderQuery {
   accountIds: number[] | null;
   groupBy: GroupBy;
@@ -22,6 +28,8 @@ export interface SenderQuery {
   /** Solo los recibidos desde esta fecha. */
   since: number | null;
   search: string | null;
+  /** Solo los que casi nunca se abren. */
+  suggested: boolean;
   sort: SenderSort;
   descending: boolean;
   offset: number;
@@ -110,7 +118,7 @@ export interface TrashSelection {
   search: MessageSearch | null;
   target: TrashTarget;
 }
-/** Etiquetar y marcar no mueven ni borran: alcanzan también a destacados y protegidos. */
+/** Etiquetar, archivar y marcar no borran nada: alcanzan también a destacados y protegidos. */
 export interface MessageSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
@@ -118,6 +126,33 @@ export interface MessageSelection {
   since: number | null;
   search: MessageSearch | null;
   target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };
+}
+/** Se aplica a los correos que llegan, en todas las cuentas, mientras Grust está abierto. */
+export interface RuleDraft {
+  enabled: boolean;
+  /** Direcciones, o dominios con sus subdominios. Basta con uno. Vacío: cualquiera. */
+  senders: string[];
+  search: MessageSearch | null;
+  action: RuleAction;
+}
+export type RuleAction =
+  /** Nunca se lleva destacados ni protegidos. Bloquear a un remitente es una regla así. */
+  | { type: "trash"; keepTransactional: boolean }
+  /** Hace al menos una de las tres cosas. La etiqueta se crea si no existe. */
+  | { type: "organize"; label: string | null; archive: boolean; markSeen: boolean };
+export interface Rule extends RuleDraft {
+  id: number;
+  /** A cuántos correos recién llegados se ha aplicado. */
+  applied: number;
+}
+/** Lo que haría con los correos que ya están. */
+export interface RulePreview {
+  /** Sin contar los de `kept`. */
+  total: number;
+  /** Coinciden, pero no irían a la papelera: destacados, protegidos y, si toca, recibos. */
+  kept: number;
+  /** Los más nuevos de `total`, hasta cinco. */
+  samples: MessageRow[];
 }
 export interface TrashPreview {
   previewId: string;
@@ -225,6 +260,19 @@ export interface Backend {
   addLabel(selection: MessageSelection, label: string): Promise<number>;
   /** Marca como abiertos o no abiertos. Devuelve cuántos correos se marcaron. */
   setSeen(selection: MessageSelection, seen: boolean): Promise<number>;
+  /** Archiva (`false`) o devuelve a Recibidos. Devuelve los correos que cambiaron, para poder deshacerlo. */
+  setInInbox(selection: MessageSelection, inInbox: boolean): Promise<number[]>;
+  /** Cuántos correos hay en cada uno, en el mismo orden. */
+  countMessages(scopes: MailScope[]): Promise<number[]>;
+  /** De la más antigua a la más nueva. */
+  listRules(): Promise<Rule[]>;
+  /** `ruleId: null` crea una. `invalid_input` si no dice a qué correos, si no hace nada o si algún remitente no vale. */
+  saveRule(ruleId: number | null, draft: RuleDraft): Promise<Rule>;
+  deleteRule(ruleId: number): Promise<void>;
+  /** Mismos errores que `saveRule`. No cambia nada. */
+  previewRule(draft: RuleDraft): Promise<RulePreview>;
+  /** La aplica a los correos que ya están. La papelera va como las demás operaciones, con su plazo para deshacer. Devuelve cuántos correos. */
+  applyRule(ruleId: number): Promise<number>;
   /** Vale en `waiting` y `paused`. */
   undoOperation(operationId: number): Promise<Operation>;
   /** Vale en `paused`, `partial` y `failed`. */

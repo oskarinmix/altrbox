@@ -253,6 +253,16 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
         .await
     }
 
+    async fn set_in_inbox(&mut self, uids: &[u32], in_inbox: bool) -> Result<()> {
+        let set = uid_set(uids)?;
+        if set.is_empty() {
+            return Ok(());
+        }
+        let sign = if in_inbox { '+' } else { '-' };
+        let request = format!(r"UID STORE {set} {sign}X-GM-LABELS (\Inbox)");
+        self.read_command(&request, COMMAND, |_| Ok(())).await
+    }
+
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()> {
         let set = uid_set(uids)?;
         if set.is_empty() {

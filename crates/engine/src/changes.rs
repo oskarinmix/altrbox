@@ -2,9 +2,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::*;
 
-enum Change {
-    Label(String),
-    Seen(bool),
+#[derive(Default)]
+pub(super) struct Changes<'a> {
+    pub label: Option<&'a str>,
+    pub seen: Option<bool>,
+    pub inbox: Option<bool>,
 }
 
 impl Engine {
@@ -48,74 +50,114 @@ impl Engine {
     pub async fn add_label(&self, selection: MessageSelection, label: &str) -> Result<u32> {
         let name = label::clean_label(label)
             .ok_or_else(|| error(ErrorCode::InvalidInput, "Ese nombre de etiqueta no vale"))?;
-        self.change(selection, Change::Label(name)).await
+        Ok(
+            self.change(selection, Changes { label: Some(&name), ..Changes::default() })
+                .await?
+                .len() as u32,
+        )
     }
 
     /// Marca en Gmail como leídos o no leídos, estuvieran como estuvieran.
     /// Devuelve cuántos correos se marcaron.
     pub async fn set_seen(&self, selection: MessageSelection, seen: bool) -> Result<u32> {
-        let result = self.change(selection, Change::Seen(seen)).await;
+        let result =
+            self.change(selection, Changes { seen: Some(seen), ..Changes::default() }).await;
         // También si falla: puede haberse quedado a medias.
+        self.emit(EngineEvent::SendersChanged);
+        Ok(result?.len() as u32)
+    }
+
+    pub async fn set_in_inbox(
+        &self,
+        selection: MessageSelection,
+        in_inbox: bool,
+    ) -> Result<Vec<MessageId>> {
+        let result =
+            self.change(selection, Changes { inbox: Some(in_inbox), ..Changes::default() }).await;
         self.emit(EngineEvent::SendersChanged);
         result
     }
 
-    async fn change(&self, selection: MessageSelection, change: Change) -> Result<u32> {
+    async fn change(
+        &self,
+        selection: MessageSelection,
+        changes: Changes<'_>,
+    ) -> Result<Vec<MessageId>> {
         let rows = self.selected_rows(selection.clone(), None).await?;
         let accounts: BTreeSet<_> = rows.iter().map(|row| row.account_id).collect();
-        let mut changed = 0;
+        let mut changed = Vec::new();
         for account in accounts {
             let locks = self.locks(account).await;
             let _session = locks.session.lock().await;
-            let result = self.change_account(&selection, account, &change).await;
+            let result = async {
+                let (mut session, _, mailbox) = self.connect(account).await?;
+                self.check_epoch(account, mailbox.uid_validity).await?;
+                let rows = self.selected_rows(selection.clone(), Some(account)).await?;
+                self.change_rows(session.as_mut(), &rows, &changes).await
+            }
+            .await;
             self.note_auth(account, result.as_ref().err().map(|err| err.code)).await;
-            changed += result?;
+            changed.extend(result?);
         }
         Ok(changed)
     }
 
-    async fn change_account(
+    pub(super) async fn change_rows(
         &self,
-        selection: &MessageSelection,
-        account: AccountId,
-        change: &Change,
-    ) -> Result<u32> {
-        let (mut session, _, mailbox) = self.connect(account).await?;
-        self.check_epoch(account, mailbox.uid_validity).await?;
-        // Se leen ya con el turno de la cuenta: antes, sus UID podían ser de otro buzón.
-        let rows = self.selected_rows(selection.clone(), Some(account)).await?;
+        session: &mut dyn MailSession,
+        rows: &[MessageRow],
+        changes: &Changes<'_>,
+    ) -> Result<Vec<MessageId>> {
         if rows.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
-        let change = match change {
-            Change::Seen(seen) => Change::Seen(*seen),
-            Change::Label(name) => {
-                let labels = session.labels().await?;
-                match labels.into_iter().find(|it| it.to_lowercase() == name.to_lowercase()) {
-                    Some(existing) => Change::Label(existing),
-                    None => {
-                        session.create_label(name).await?;
-                        Change::Label(name.clone())
-                    }
+        let label = if let Some(name) = changes.label {
+            match session
+                .labels()
+                .await?
+                .into_iter()
+                .find(|it| it.to_lowercase() == name.to_lowercase())
+            {
+                Some(existing) => Some(existing),
+                None => {
+                    session.create_label(name).await?;
+                    Some(name.to_owned())
                 }
             }
+        } else {
+            None
         };
+        let mut changed = Vec::new();
         for chunk in rows.chunks(self.inner.config.move_chunk) {
             if self.stopped() {
                 return Err(error(ErrorCode::Network, "La app se está cerrando"));
             }
             let uids: Vec<_> = chunk.iter().map(|row| row.uid).collect();
-            match &change {
-                Change::Label(name) => session.add_label(&uids, name).await?,
-                Change::Seen(seen) => {
-                    let seen = *seen;
-                    session.set_seen(&uids, seen).await?;
-                    let ids: Vec<_> = chunk.iter().map(|row| row.id).collect();
-                    self.store(move |store| store.set_seen(&ids, seen)).await?;
+            if let Some(name) = &label {
+                session.add_label(&uids, name).await?;
+            }
+            if let Some(inbox) = changes.inbox {
+                let (uids, ids): (Vec<_>, Vec<_>) = chunk
+                    .iter()
+                    .filter(|row| row.in_inbox != inbox)
+                    .map(|row| (row.uid, row.id))
+                    .unzip();
+                if !ids.is_empty() {
+                    session.set_in_inbox(&uids, inbox).await?;
+                    let saved = ids.clone();
+                    self.store(move |store| store.set_in_inbox(&saved, inbox)).await?;
+                    changed.extend(ids);
                 }
+            } else {
+                changed.extend(chunk.iter().map(|row| row.id));
+            }
+            if let Some(seen) = changes.seen {
+                session.set_seen(&uids, seen).await?;
+                let ids: Vec<_> = chunk.iter().map(|row| row.id).collect();
+                self.store(move |store| store.set_seen(&ids, seen)).await?;
             }
         }
-        Ok(rows.len() as u32)
+        Ok(changed)
     }
 
     async fn selected_rows(

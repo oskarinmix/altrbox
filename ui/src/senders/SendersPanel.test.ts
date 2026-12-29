@@ -429,15 +429,91 @@ test("la categoría filtra los grupos, también por dominio y en «Hoy», y quit
   await found("news@tienda.example");
   await user.click(screen.getByRole("checkbox", { name: /^Marcar .*alertas@banco.example/ }));
   expect(session.selected).toHaveLength(1);
-  await user.click(screen.getByRole("radio", { name: "Promociones" }));
+  await user.click(screen.getByRole("radio", { name: /^Promociones/ }));
   await waitFor(() => expect(addresses()).toEqual(["ofertas@tienda.example", "news@tienda.example"]));
   expect(session.selected).toEqual([]);
   await user.click(screen.getByRole("radio", { name: "Dominio" }));
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ groupBy: "domain", category: "promotions" }));
   session.show("today");
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ category: "promotions", inboxOnly: true }));
-  await user.click(screen.getByRole("radio", { name: "Foros" }));
+  await user.click(screen.getByRole("radio", { name: /^Foros/ }));
   await screen.findByText(/No hay nada en esta categoría/);
-  await user.click(screen.getByRole("radio", { name: "Todas" }));
+  await user.click(screen.getByRole("radio", { name: /^Todas/ }));
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ category: null, inboxOnly: true }));
+});
+
+test("cada categoría dice cuántos correos se verían al elegirla", async () => {
+  const { session, user } = await setup();
+  const chip = (name: RegExp) => screen.getByRole("radio", { name });
+  await waitFor(() => expect(chip(/^Todas/)).toHaveAccessibleName("Todas 270"));
+  expect(chip(/^Promociones/)).toHaveAccessibleName("Promociones 150");
+  expect(chip(/^Foros/)).toHaveAccessibleName("Foros 0");
+  // Elegir una no cambia los números de las demás.
+  await user.click(chip(/^Promociones/));
+  expect(chip(/^Todas/)).toHaveAccessibleName("Todas 270");
+  session.inboxOnly = true;
+  await waitFor(() => expect(chip(/^Promociones/)).toHaveAccessibleName("Promociones 120"));
+});
+
+/** `count` correos de una dirección; los `opened` primeros, abiertos. */
+const from = (address: string, count: number, opened = 0, first = 1) =>
+  Array.from({ length: count }, (_, i) => message(first + i, address, { seen: i < opened }));
+const ignored = () => [
+  ...from("nunca@x.test", 10, 0, 100),
+  ...from("casi@y.test", 10, 1, 200),
+  ...from("abre@z.test", 10, 5, 300),
+  ...from("pocos@w.test", 4, 0, 400),
+];
+const rarely = () => screen.getByRole("checkbox", { name: "Casi nunca los abres" });
+
+test("«Casi nunca los abres» deja solo esos, lo explica y quita las marcas", async () => {
+  const { backend, session, user } = await setup(createMockBackend({ messages: ignored() }));
+  await found("abre@z.test");
+  await user.click(box("abre@z.test"));
+  await user.click(open("abre@z.test"));
+  expect(screen.queryByText(/9 de cada 10/)).not.toBeInTheDocument();
+  await user.click(rarely());
+  await waitFor(() => expect(addresses()).toEqual(["casi@y.test", "nunca@x.test"]));
+  expect(queries(backend).at(-1)).toMatchObject({ suggested: true });
+  expect(session.selected).toEqual([]);
+  expect(session.focused).toBeNull();
+  expect(screen.getByText(/9 de cada 10/)).toBeInTheDocument();
+  await user.click(rarely());
+  await found("pocos@w.test");
+  expect(queries(backend).at(-1)).toMatchObject({ suggested: false });
+});
+
+test("sin ninguno que casi nunca se abra, lo dice", async () => {
+  const { user } = await setup(createMockBackend({ messages: from("abre@z.test", 10, 10) }));
+  await found("abre@z.test");
+  await user.click(rarely());
+  await screen.findByText(/aquí no hay remitentes que casi nunca abras/);
+});
+
+test("en las sugerencias, abrir correos quita la marca pero no cierra al remitente", async () => {
+  const messages = ignored();
+  const { session, user } = await setup(createMockBackend({ messages }));
+  await user.click(rarely());
+  await found("nunca@x.test");
+  await waitFor(() => expect(addresses()).toHaveLength(2));
+  await user.click(box("nunca@x.test"));
+  await user.click(box("casi@y.test"));
+  await user.click(open("nunca@x.test"));
+  for (const m of messages) if (m.address === "nunca@x.test") m.seen = true;
+  session.revision++;
+  await waitFor(() => expect(keys(session)).toEqual(["casi@y.test"]));
+  expect(addresses()).toEqual(["casi@y.test"]);
+  expect(session.focused).toMatchObject({ key: "nunca@x.test", unread: 0 });
+});
+
+test("en las sugerencias, lo marcado fuera de la búsqueda se conserva si sigue en ellas", async () => {
+  const { session, user } = await setup(createMockBackend({ messages: ignored() }));
+  await user.click(rarely());
+  await waitFor(() => expect(addresses()).toHaveLength(2));
+  await user.click(box("nunca@x.test"));
+  await user.type(screen.getByRole("searchbox"), "casi");
+  await waitFor(() => expect(addresses()).toEqual(["casi@y.test"]));
+  session.revision++;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(keys(session)).toEqual(["nunca@x.test"]);
 });

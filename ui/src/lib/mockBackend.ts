@@ -1,6 +1,6 @@
 import type {
-  Account, AppError, Backend, Category, EngineEvent, ErrorCode, MessageRow, MessageSearch, MessageSelection, Operation,
-  SenderGroup, SenderQuery, TrashPreview, UnsubscribePreview, UnsubscribeResult,
+  Account, AppError, Backend, Category, EngineEvent, ErrorCode, MessageRow, MessageSearch, MessageSelection, Operation, Rule,
+  RuleDraft, SenderGroup, SenderQuery, TrashPreview, UnsubscribePreview, UnsubscribeResult,
 } from "./api";
 
 const PERSONAL = ["gmail.com"];
@@ -64,6 +64,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   const calls: MockBackend["calls"] = [];
   const protectedSenders = new Set<string>();
   const pinned = new Set<string>();
+  let rules: Rule[] = [];
   const labels = new Set(["Casa", "Compras", "Trabajo"]);
   const requested = new Map<string, number>();
   const trashPreviews = new Map<string, { ids: number[]; withoutReceipts: number[] }>();
@@ -102,6 +103,41 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) =>
       target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
     );
+  /** Como `rules::clean_rule`, sin conocer los sufijos públicos. */
+  const cleanRule = (draft: RuleDraft): RuleDraft => {
+    const senders = draft.senders.map((raw) => raw.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+    const text = draft.search?.text.trim() ?? "";
+    const { action } = draft;
+    const valid =
+      senders.every((sender) => /^([^\s@]+@)?[^\s@.]+(\.[^\s@.]+)+$/.test(sender)) &&
+      (senders.length > 0 || (text !== "" && !draft.search!.exclude)) &&
+      (action.type === "trash" ? !senders.some((s) => PERSONAL.includes(s)) : action.label?.trim() || action.archive || action.markSeen);
+    if (!valid) throw appError("invalid_input");
+    return {
+      enabled: draft.enabled, senders: [...new Set(senders)],
+      search: text ? { text, exclude: draft.search!.exclude } : null,
+      action: action.type === "trash" ? action : { ...action, label: action.label?.trim() || null },
+    };
+  };
+  const reached = (rule: RuleDraft) => {
+    const all = visible(null, false, null, null).filter(finder(rule.search)).filter(({ address }) =>
+      rule.senders.length === 0 || rule.senders.some((s) => (s.includes("@") ? address === s : `.${address.split("@")[1]}`.endsWith(`.${s}`))),
+    );
+    const { action } = rule;
+    if (action.type === "organize") return { chosen: all, kept: 0 };
+    const chosen = all.filter((m) => !m.flagged && !protectedSenders.has(m.address) && !(action.keepTransactional && m.transactional));
+    return { chosen, kept: all.length - chosen.length };
+  };
+  const startTrash = (ids: number[]) => {
+    const id = ++nextId;
+    const operation: Operation = {
+      id, state: "waiting", createdAt: now(), executeAfter: now() + Math.ceil(undoMs / 1000),
+      total: ids.length, moved: 0, failed: 0, skipped: 0, error: null,
+    };
+    operations.set(id, { operation, ids: new Set(ids) });
+    setTimeout(() => execute(id), undoMs);
+    return setState(id, {});
+  };
   const setState = (id: number, change: Partial<Operation>) => {
     const saved = operations.get(id);
     if (!saved) throw appError("not_found");
@@ -141,7 +177,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     }
     const text = q.search?.trim().toLowerCase();
     const list = [...found.values()].filter(
-      (g) => !text || g.name?.toLowerCase().includes(text) || g.addresses.some((a) => a.includes(text)),
+      (g) => (!q.suggested || (g.count >= 5 && g.unread * 10 >= g.count * 9 && !g.protected && !g.pinned && g.key !== "")) && (!text || g.name?.toLowerCase().includes(text) || g.addresses.some((a) => a.includes(text))),
     );
     const compare = {
       count: (a: SenderGroup, b: SenderGroup) => a.count - b.count,
@@ -258,14 +294,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       const ids = acceptTransactional ? saved.ids : saved.withoutReceipts;
       if (saved.ids.length > 0 && ids.length === 0) throw appError("confirmation_required");
       trashPreviews.delete(previewId);
-      const id = ++nextId;
-      const operation: Operation = {
-        id, state: "waiting", createdAt: now(), executeAfter: now() + Math.ceil(undoMs / 1000),
-        total: ids.length, moved: 0, failed: 0, skipped: 0, error: null,
-      };
-      operations.set(id, { operation, ids: new Set(ids) });
-      setTimeout(() => execute(id), undoMs);
-      return setState(id, {});
+      return startTrash(ids);
     },
     listLabels: async () => [...labels].sort((a, b) => a.localeCompare(b)),
     async addLabel(selection, label) {
@@ -275,6 +304,46 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     async setSeen(selection, seen) {
       const chosen = selected(selection);
       for (const m of chosen) m.seen = seen;
+      emit({ type: "sendersChanged" });
+      return chosen.length;
+    },
+    async setInInbox(selection, inInbox) {
+      const chosen = selected(selection).filter((m) => m.inInbox !== inInbox);
+      for (const m of chosen) m.inInbox = inInbox;
+      emit({ type: "sendersChanged" });
+      return chosen.map((m) => m.id);
+    },
+    countMessages: async (scopes) =>
+      scopes.map((s) => visible(s.accountIds, s.inboxOnly, s.category, s.since).length),
+    listRules: async () => rules.map((rule) => ({ ...rule })),
+    async saveRule(ruleId, draft) {
+      const old = rules.find((rule) => rule.id === ruleId);
+      if (ruleId !== null && !old) throw appError("not_found");
+      const rule: Rule = { ...cleanRule(draft), id: old?.id ?? ++nextId, applied: old?.applied ?? 0 };
+      rules = old ? rules.map((r) => (r === old ? rule : r)) : [...rules, rule];
+      return rule;
+    },
+    async deleteRule(ruleId) {
+      rules = rules.filter((rule) => rule.id !== ruleId);
+    },
+    async previewRule(draft) {
+      const { chosen, kept } = reached(cleanRule(draft));
+      return { total: chosen.length, kept, samples: chosen.slice(0, 5).map((m) => ({ ...m })) };
+    },
+    async applyRule(ruleId) {
+      const rule = rules.find((r) => r.id === ruleId);
+      if (!rule) throw appError("not_found");
+      const { chosen } = reached(rule);
+      const { action } = rule;
+      if (action.type === "trash") {
+        if (chosen.length > 0) startTrash(chosen.map((m) => m.id));
+        return chosen.length;
+      }
+      if (action.label) labels.add(action.label);
+      for (const m of chosen) {
+        if (action.archive) m.inInbox = false;
+        if (action.markSeen) m.seen = true;
+      }
       emit({ type: "sendersChanged" });
       return chosen.length;
     },

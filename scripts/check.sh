@@ -56,13 +56,13 @@ ui_checks() {
 }
 
 crate_checks() {
-  cargo clippy --all-targets --all-features -- -D warnings
-  cargo test --all-features
+  cargo clippy --all-targets --all-features -- -D warnings &&
+    cargo test --all-features
 }
 
 tauri_checks() {
-  cargo clippy -p grust --all-targets --all-features -- -D warnings
-  cargo test -p grust --all-features
+  cargo clippy -p grust --all-targets --all-features -- -D warnings &&
+    cargo test -p grust --all-features
 }
 
 # Independientes: formato, búsqueda, crates e interfaz.
