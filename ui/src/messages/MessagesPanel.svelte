@@ -6,6 +6,7 @@
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
+  import RuleDialog from "../rules/RuleDialog.svelte";
   import UnsubscribeDialog from "../unsubscribe/UnsubscribeDialog.svelte";
   import LabelDialog from "./LabelDialog.svelte";
   import Reader from "./Reader.svelte";
@@ -41,7 +42,10 @@
   let trash = $state.raw<Chosen | null>(null);
   let labeling = $state.raw<{ chosen: Chosen; count: number } | null>(null);
   let busy = $state(false);
-  let notice = $state<{ text: string; failed: boolean } | null>(null);
+  /** `undo`: deshace lo que dice el aviso. */
+  type Notice = { text: string; failed?: boolean; undo?: () => void };
+  let notice = $state.raw<Notice | null>(null);
+  let ruling = $state.raw<{ senders: string[]; search: MessageSearch | null; block: boolean } | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
   /** Sin remitente elegido, los periodos y las categorías muestran los de todos (`null`). */
@@ -69,6 +73,14 @@
   const affected = $derived(
     reading ? 1 : checked.size > 0 ? checked.size : chosen.length === 0 || settling ? 0 : filtering ? total : chosenCount,
   );
+
+  /** Para las reglas: los de los remitentes elegidos, o los de los correos elegidos. Sin el desconocido. */
+  const ruleSenders = $derived.by(() => {
+    const keys = chosen.length > 0
+      ? session.sendersOf(chosen).keys
+      : reading ? [reading.address] : rows.filter((row) => checked.has(row.id)).map((row) => row.address);
+    return [...new Set(keys.filter(Boolean))];
+  });
 
   /** Un dominio con varias direcciones, o una de ellas, no se distingue por el nombre. */
   const nameOf = (entry: SenderEntry) =>
@@ -243,15 +255,64 @@
   }
 
   /** `work` devuelve el aviso final. Repetir cualquiera de estas acciones no tiene efectos nuevos. */
-  async function run(progress: string, work: () => Promise<string>, explain: (error: unknown) => string) {
+  async function run(progress: string, work: () => Promise<string | Notice>, explain: (error: unknown) => string) {
     busy = true;
-    notice = { text: progress, failed: false };
+    notice = { text: progress };
     try {
-      notice = { text: await work(), failed: false };
+      const done = await work();
+      notice = typeof done === "string" ? { text: done } : done;
     } catch (error) {
       notice = { text: explain(error), failed: true };
     }
     busy = false;
+  }
+
+  function archive() {
+    const chosen = target();
+    const open = reading;
+    return run(
+      t("Archiving…", "Archivando…"),
+      async () => {
+        const ids = await session.backend.setInInbox(chosen, false);
+        if (open && reading === open) await closeReader();
+        if (ids.length === 0) return t("Those emails were already archived.", "Esos correos ya estaban archivados.");
+        const one = ids.length === 1;
+        return {
+          text: t(`${emails(ids.length)} archived.`, `${emails(ids.length)} ${one ? "archivado" : "archivados"}.`),
+          undo: () => unarchive(ids),
+        };
+      },
+      (error) => `${errorText(error)} ${t("Some emails may already be archived; you can repeat it safely.", "Puede que algunos correos ya estén archivados; puedes repetirlo sin problema.")}`,
+    );
+  }
+
+  /** Por identificador y sin los límites de la vista, que ya no los incluye. */
+  async function unarchive(ids: number[]) {
+    busy = true;
+    notice = { text: t("Undoing…", "Deshaciendo…") };
+    try {
+      await session.backend.setInInbox(
+        { accountIds: null, inboxOnly: false, category: null, since: null, search: null, target: { type: "messages", ids } },
+        true,
+      );
+      notice = { text: t("Undone. Back in your inbox.", "Deshecho. Vuelven a Recibidos.") };
+    } catch (error) {
+      notice = { text: errorText(error), failed: true, undo: () => unarchive(ids) };
+    }
+    busy = false;
+  }
+
+  function ruleClosed(done?: string) {
+    const blocked = ruling!.block;
+    ruling = null;
+    if (!done) return;
+    notice = { text: done };
+    // Lo bloqueado se va de la lista: las marcas ya no sirven.
+    if (blocked) {
+      if (!filtering) session.selected = [];
+      unmark();
+      reading = null;
+    }
   }
 
   function addLabel(label: string) {
@@ -312,8 +373,23 @@
   }
 </script>
 
+{#snippet status()}
+  {#if notice}
+    <p class="notice">
+      <span role={notice.failed ? "alert" : "status"} class={{ error: notice.failed }}>{notice.text}</span>
+      {#if !busy}
+        <span class="notice-actions">
+          {#if notice.undo}<button onclick={notice.undo}>{t("Undo", "Deshacer")}</button>{/if}
+          <button class="icon" onclick={() => (notice = null)} aria-label={t("Dismiss", "Ocultar aviso")}><Icon name="close" /></button>
+        </span>
+      {/if}
+    </p>
+  {/if}
+{/snippet}
+
 {#if chosen.length === 0 && !source}
   <div class="empty muted">
+    {@render status()}
     <Icon name="mail" size={40} />
     <p>{t("Choose a sender to see their emails, or select several to act on all of them at once.", "Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.")}</p>
   </div>
@@ -333,11 +409,11 @@
         {:else if session.focused}
           <p class="muted">{t("In the list:", "En la lista:")} {nameOf(session.focused)}</p>
         {/if}
-      </div>
-      <div class="actions">
         {#if session.focused && place}
-          <button onclick={() => (session.focused = null)}><Icon name={session.period ? "calendar" : "mail"} /> {t(`Show all: ${place}`, `Ver todo: ${place}`)}</button>
+          <button class="all" onclick={() => (session.focused = null)}><Icon name={session.period ? "calendar" : "mail"} /> {t(`Show all: ${place}`, `Ver todo: ${place}`)}</button>
         {/if}
+      </div>
+      <div class={["actions", { filtering }]}>
         <button class="danger" onclick={() => (trash = target())} disabled={affected === 0}>
           <Icon name="trash" />
           {reading ? t("Move this one to trash", "Mandar este a la papelera") : checked.size > 0 ? t(`Move ${formatCount(checked.size)} to trash`, `Mandar ${formatCount(checked.size)} a la papelera`) : filtering ? t("Move matches to trash", "Mandar lo encontrado a la papelera") : t("Move to trash", "A la papelera")}
@@ -345,22 +421,30 @@
         <button onclick={() => (labeling = { chosen: target(), count: affected })} disabled={affected === 0 || busy}>
           <Icon name="tag" /> {t("Label", "Etiquetar")}
         </button>
+        <button onclick={archive} title={t("Archive", "Archivar")} disabled={affected === 0 || busy}>
+          <Icon name="archive" /> <span class="word">{t("Archive", "Archivar")}</span>
+        </button>
+        {#if ruleSenders.length > 0 || filtering}
+          <button onclick={() => (ruling = { senders: ruleSenders, search: reading ? null : filter, block: false })} disabled={settling}>
+            <Icon name="bolt" /> {t("Rule", "Regla")}
+          </button>
+        {/if}
+        {#if ruleSenders.length > 0}
+          <button onclick={() => (ruling = { senders: ruleSenders, search: reading ? null : filter, block: true })} disabled={settling}>
+            <Icon name="block" /> {t("Block", "Bloquear")}
+          </button>
+        {/if}
         {#if !reading}
           <button onclick={() => setSeen(true)} disabled={affected === 0 || busy} aria-label={t("Mark as opened", "Marcar como abiertos")} title={t("Mark as opened", "Marcar como abiertos")}><Icon name="mailOpen" /></button>
         {/if}
         <button onclick={() => setSeen(false)} disabled={affected === 0 || busy} aria-label={t("Mark as not opened", "Marcar como no abiertos")} title={t("Mark as not opened", "Marcar como no abiertos")}><Icon name="mail" /></button>
         {#if unsubscribable.length > 0}
-          <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })}><Icon name="mailOff" /> {t("Unsubscribe", "Darse de baja")}</button>
+          <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })} title={t("Unsubscribe", "Darse de baja")}>
+            <Icon name="mailOff" /> <span class="word">{t("Unsubscribe", "Darse de baja")}</span>
+          </button>
         {/if}
       </div>
-      {#if notice}
-        <p class="notice">
-          <span role={notice.failed ? "alert" : "status"} class={{ error: notice.failed }}>{notice.text}</span>
-          {#if !busy}
-            <button class="icon" onclick={() => (notice = null)} aria-label={t("Dismiss", "Ocultar aviso")}><Icon name="close" /></button>
-          {/if}
-        </p>
-      {/if}
+      {@render status()}
       {#if source && !reading}
         <div class="find">
           <select bind:value={exclude} aria-label={t("How to search", "Cómo buscar")}>
@@ -455,6 +539,9 @@
     onpick={addLabel}
   />
 {/if}
+{#if ruling}
+  <RuleDialog backend={session.backend} {...ruling} onclose={ruleClosed} />
+{/if}
 {#if unsubscribe}
   <UnsubscribeDialog
     accountIds={unsubscribe.accountIds}
@@ -466,15 +553,26 @@
 {/if}
 
 <style>
-  .panel { display: flex; flex-direction: column; height: 100%; }
+  .panel { container-type: inline-size; display: flex; flex-direction: column; height: 100%; }
   .empty { text-wrap: balance; display: grid; place-content: center; justify-items: center; height: 100%; padding: 24px; text-align: center; }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
   .find { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
   .find .search { flex: 1 1 200px; }
   h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 0; }
+  .all { margin-top: 4px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* Con el panel estrecho, más juntos para que no pasen de dos filas. */
+  @container (max-width: 560px) {
+    .actions { gap: 6px; }
+    .actions button { padding-inline: 8px; gap: 4px; }
+    .actions button[aria-label] { padding-inline: 0; width: 32px; }
+    /* «Mandar lo encontrado…» es largo: estos se quedan en su icono, sin perder el nombre. */
+    .filtering .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .notice { display: flex; flex: 1 0 100%; align-items: center; justify-content: space-between; gap: 8px; }
+  .notice-actions { display: flex; gap: 8px; }
+  .empty .notice { justify-self: stretch; margin: 0 0 16px; text-align: left; }
   .body { position: relative; flex: 1; min-height: 0; }
   .scroller { height: 100%; overflow: auto; }
   .reader { position: absolute; inset: 0; }

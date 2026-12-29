@@ -5,6 +5,7 @@
   import Icon from "../lib/Icon.svelte";
   import { useSession } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
+  import RulesSection from "../rules/RulesSection.svelte";
   import AccountForm from "./AccountForm.svelte";
   import LanguageSelect from "./LanguageSelect.svelte";
   import Modal from "./Modal.svelte";
@@ -105,6 +106,8 @@
       </ul>
       <button onclick={() => show({ type: "add" })}><Icon name="plus" /> {t("Add account", "Añadir cuenta")}</button>
 
+      <RulesSection />
+
       <h3>{t("Display", "Vista")}</h3>
       <LanguageSelect />
       {#if session.accounts.length > 1}
@@ -131,6 +134,6 @@
   .email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { font-size: 12px; }
   .filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-  ul + :global(button) { margin-bottom: 16px; }
+  ul + :global(button) { margin-bottom: 0; }
   .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>
