@@ -1,5 +1,6 @@
-import { getContext, setContext } from "svelte";
-import type { Account, Backend, Category, EngineEvent, ErrorCode, GroupBy, SenderGroup, SenderQuery } from "./api";
+import { getContext, setContext, untrack } from "svelte";
+import type { Account, Backend, Category, EngineEvent, ErrorCode, GroupBy, MailScope, SenderGroup } from "./api";
+import { categories } from "./format";
 
 /** Una fila de remitentes: un grupo, o una dirección dentro de su dominio. */
 export type SenderEntry = SenderGroup & {
@@ -13,6 +14,13 @@ export type Period = (typeof periods)[number];
 const DAYS = { day: 1, threeDays: 3, week: 7 };
 /** Cada cuánto avanza el límite de los periodos que cuentan desde ahora, en segundos. */
 const STEP = 300;
+/** Pausa mínima entre dos recuentos por cambios del buzón: en un análisis llegan muchos avisos. */
+export const COUNT_GAP = 1000;
+
+/** En el orden de las pestañas; `null`: todo el correo. */
+const TABS = [null, ...periods];
+/** `null`: todas. */
+const CATEGORY_CHOICES = [null, ...categories];
 
 /** Inicio del periodo, en segundos. */
 const startOf = (period: Period): number =>
@@ -40,6 +48,17 @@ export class Session {
   /** Última sincronización de cada cuenta. `finishedAt`: la última que terminó bien. */
   syncs = $state<Record<number, { running: boolean; error: ErrorCode | null; finishedAt: number | null }>>({});
 
+  /** Correos de cada pestaña y categoría. `null`: aún no se saben, o falló el recuento. */
+  private counts = $state.raw<{ tabs: number[]; categories: number[] } | null>(null);
+  /** Sube cuando los periodos que cuentan desde ahora se han quedado atrás. */
+  private recounts = $state(0);
+  /** Inicios usados en el último recuento. */
+  private counted: { day: number; today: number } | null = null;
+  private counting = false;
+  private pending = false;
+  private pause: ReturnType<typeof setTimeout> | undefined;
+  private stopped = false;
+
   constructor(readonly backend: Backend) {}
 
   get accountIds(): number[] | null {
@@ -47,7 +66,7 @@ export class Session {
   }
 
   /** Correos a los que se limitan las listas y las acciones. */
-  get scope(): Pick<SenderQuery, "accountIds" | "inboxOnly" | "category" | "since"> {
+  get scope(): MailScope {
     return {
       accountIds: this.accountIds,
       inboxOnly: this.period !== null || this.inboxOnly,
@@ -60,6 +79,16 @@ export class Session {
   get view(): string {
     const { since: _, ...rest } = this.scope;
     return JSON.stringify([rest, this.period]);
+  }
+
+  /** Cuántos correos se verían al pulsar esa pestaña. */
+  tabCount(period: Period | null): number | undefined {
+    return this.counts?.tabs[TABS.indexOf(period)];
+  }
+
+  /** Cuántos correos se verían al pulsar esa categoría. */
+  categoryCount(category: Category | null): number | undefined {
+    return this.counts?.categories[CATEGORY_CHOICES.indexOf(category)];
   }
 
   /** Cómo nombrar esas filas ante el backend. Si se mezclan niveles, por dirección. */
@@ -79,6 +108,9 @@ export class Session {
 
   /** Pone al día el inicio del periodo. Tras medianoche, «Hoy» pasa a ser el día nuevo. */
   updatePeriod(): void {
+    // Las pestañas sin abrir también avanzan, aunque se esté viendo todo el correo.
+    const { counted } = this;
+    if (counted && (startOf("day") - counted.day >= STEP || startOf("today") !== counted.today)) this.recounts++;
     if (!this.period) return;
     const start = startOf(this.period);
     if (this.period === "today" ? start === this.cutoff : start - this.cutoff < STEP) return;
@@ -91,7 +123,11 @@ export class Session {
   async start(): Promise<() => void> {
     const stop = await this.backend.onEvent((event) => this.handle(event));
     await this.reloadAccounts();
-    return stop;
+    const stopCounting = this.watchCounts();
+    return () => {
+      stop();
+      stopCounting();
+    };
   }
 
   async reloadAccounts(): Promise<void> {
@@ -104,6 +140,77 @@ export class Session {
   clearSelection(): void {
     this.focused = null;
     this.selected = [];
+  }
+
+  /** Lo que cambia los números, aparte del propio buzón. */
+  private get countKey(): string {
+    return JSON.stringify([this.accountIds, this.inboxOnly, this.category, this.period]);
+  }
+
+  private watchCounts(): () => void {
+    this.stopped = false;
+    let last: string | null = null;
+    const stop = $effect.root(() => {
+      $effect(() => {
+        const key = this.countKey;
+        void [this.revision, this.recounts];
+        untrack(() => {
+          // Lo que pide el usuario no espera la pausa; los avisos del buzón sí.
+          const now = key !== last;
+          last = key;
+          this.recount(now);
+        });
+      });
+    });
+    return () => {
+      this.stopped = true;
+      clearTimeout(this.pause);
+      this.pause = undefined;
+      stop();
+    };
+  }
+
+  /** Nunca hay dos recuentos a la vez: los que se piden entretanto se juntan en uno. */
+  private recount(now: boolean): void {
+    if (this.counting || (this.pause !== undefined && !now)) {
+      this.pending = true;
+      return;
+    }
+    clearTimeout(this.pause);
+    void this.count();
+  }
+
+  private async count(): Promise<void> {
+    this.pause = undefined;
+    this.counting = true;
+    this.pending = false;
+    const key = this.countKey;
+    const starts = Object.fromEntries(periods.map((p) => [p, startOf(p)])) as Record<Period, number>;
+    this.counted = { day: starts.day, today: starts.today };
+    const current = this.scope;
+    const tabs = TABS.map((period): MailScope => ({
+      ...current,
+      inboxOnly: period !== null || this.inboxOnly,
+      // La pestaña abierta cuenta desde el mismo momento que sus listas.
+      since: period === null ? null : period === this.period ? current.since : starts[period],
+    }));
+    const chips = CATEGORY_CHOICES.map((category): MailScope => ({ ...current, category }));
+    let counts: typeof this.counts = null;
+    try {
+      const values = await this.backend.countMessages([...tabs, ...chips]);
+      counts = { tabs: values.slice(0, tabs.length), categories: values.slice(tabs.length) };
+    } catch {
+      // Sin números: no son imprescindibles.
+    }
+    this.counting = false;
+    if (this.stopped) return;
+    // Si la vista cambió entretanto, esta respuesta ya no vale.
+    if (key !== this.countKey) return void this.count();
+    this.counts = counts;
+    this.pause = setTimeout(() => {
+      this.pause = undefined;
+      if (this.pending) void this.count();
+    }, COUNT_GAP);
   }
 
   private handle(event: EngineEvent): void {
