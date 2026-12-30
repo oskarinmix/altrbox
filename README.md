@@ -46,7 +46,9 @@ The interface is in English and Spanish.
 
 ## Quick start
 
-There are no published releases yet, so you build from source.
+Download the installer for your system from [Releases](https://github.com/oskarinmix/altrbox/releases/latest). The installers are not signed by Apple or Microsoft, so your system warns you the first time: the release notes say what to do.
+
+### Build from source
 
 You need a current stable Rust toolchain, Node.js (22.22.2 or newer, or 24.15 or newer) and the [Tauri 2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your system.
 
@@ -112,8 +114,7 @@ Altrbox is an early version (0.1.0).
 - Gmail only, over IMAP with an app password.
 - Tested with automated tests on macOS and against a simulated Gmail server.
 - The rules and archive features have **not** been tried on a real mailbox.
-- Windows and Linux builds are configured but have **never been run**.
-- There are no published releases.
+- Windows and Linux versions are built and started automatically, but **no person has used them yet**.
 
 It never deletes permanently: mail goes to Gmail's trash, which keeps it for 30 days.
 

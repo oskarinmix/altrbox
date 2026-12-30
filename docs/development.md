@@ -73,7 +73,7 @@ Nothing is signed by a certificate:
 
 ## The installers workflow
 
-`.github/workflows/installers.yml` ("installers") runs when started by hand from the Actions tab or when a `v*` tag is pushed. It uploads these artifacts to the workflow run:
+`.github/workflows/installers.yml` ("installers") builds the installers, starts the app for 15 seconds on each system and uploads these artifacts to the workflow run:
 
 | Artifact | Contents |
 |---|---|
@@ -81,4 +81,12 @@ Nothing is signed by a certificate:
 | `windows-msi-exe` | `.msi` and NSIS `.exe` |
 | `linux-deb-appimage` | `.deb` and AppImage |
 
-It does not create a GitHub release. The Windows and Linux jobs have never been run.
+It runs when you start it from the Actions tab, push a `release/` branch (a rehearsal) or push a `v*` tag. Only a tag publishes a GitHub release.
+
+To publish a version:
+
+1. Set `version` in `Cargo.toml` and add its section to `CHANGELOG.md`.
+2. Push a `release/<version>` branch and wait for the workflow to pass.
+3. Merge it into `main`, then tag it: `git tag v<version>` and `git push origin v<version>`.
+
+The release notes are `.github/release-install.md` followed by the version's section of the changelog.
