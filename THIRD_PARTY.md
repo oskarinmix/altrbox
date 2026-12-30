@@ -8,7 +8,7 @@ Exact versions are in `Cargo.lock`, `package-lock.json` and `ui/package-lock.jso
 
 | Font | Licence |
 |---|---|
-| Manrope, Copyright 2018 The Manrope Project Authors | OFL-1.1. Licence text: [`brand/fonts/OFL.txt`](brand/fonts/OFL.txt) and [`ui/src/fonts/OFL.txt`](ui/src/fonts/OFL.txt) |
+| Manrope, Copyright 2018 The Manrope Project Authors | OFL-1.1. Licence text: [`ui/src/fonts/OFL.txt`](ui/src/fonts/OFL.txt) |
 
 ## Rust
 

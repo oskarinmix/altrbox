@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/logos/svg/altrbox-logo-primary-dark.svg">
-    <img src="brand/logos/svg/altrbox-logo-primary-light.svg" alt="Altrbox" width="360">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="Altrbox" width="360">
   </picture>
 </p>
 
@@ -145,6 +145,6 @@ Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Licence and name
 
-The code is licensed under [Apache-2.0](LICENSE). The bundled Manrope font is under the [SIL Open Font License 1.1](brand/fonts/OFL.txt). Other libraries are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+The code is licensed under [Apache-2.0](LICENSE). The bundled Manrope font is under the [SIL Open Font License 1.1](ui/src/fonts/OFL.txt). Other libraries are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-The Altrbox name and the logo in [`brand/`](brand/README.md) identify this project.
+The Altrbox name and logo identify this project.

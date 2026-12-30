@@ -1,4 +1,4 @@
-<!-- Altrbox logo. Geometry copied verbatim from brand/logos/svg: do not edit the paths. -->
+<!-- Altrbox logo. Do not edit the paths. -->
 <script lang="ts">
   interface Props {
     /** Symbol and wordmark (at least 120 px wide), or the symbol alone. */
