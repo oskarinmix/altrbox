@@ -1,4 +1,4 @@
-<!-- Solo para pruebas: monta el panel con una sesión dada. -->
+<!-- Tests only: mounts the panel with a given session. -->
 <script lang="ts">
   import { provideSession, type Session } from "../lib/session.svelte";
   import MessagesPanel from "./MessagesPanel.svelte";

@@ -1,4 +1,4 @@
-//! Reglas puras sobre remitentes.
+//! Pure rules about senders.
 
 use std::collections::HashMap;
 
@@ -77,7 +77,7 @@ const TRANSACTIONAL_WORDS: &[&str] = &[
 const TRANSACTIONAL_PHRASES: &[&str] =
     &["security code", "sign-in code", "login code", "one-time", "inicio de sesión"];
 
-/// Minúsculas y sin espacios ni `<>`. Vacío si no tiene forma `usuario@dominio`.
+/// Lowercase, without spaces or `<>`. Empty if not shaped like `user@domain`.
 pub fn normalize_address(raw: &str) -> String {
     let address = raw.trim().trim_matches(|c| c == '<' || c == '>').trim().to_lowercase();
     match address.rsplit_once('@') {
@@ -92,20 +92,20 @@ pub fn normalize_address(raw: &str) -> String {
     }
 }
 
-/// Clave para agrupar por dominio. Recibe una dirección ya normalizada.
+/// Key for grouping by domain. Takes an already normalized address.
 pub fn domain_key(address: &str) -> String {
     let Some((_, domain)) = address.rsplit_once('@') else { return String::new() };
     let registrable = psl::domain_str(domain).unwrap_or(domain);
     if is_personal_domain(registrable) { address.to_owned() } else { registrable.to_owned() }
 }
 
-/// `gmail.com`, `outlook.com`…: detrás de cada dirección hay una persona distinta.
+/// `gmail.com`, `outlook.com`…: each address is a different person.
 pub fn is_personal_domain(domain: &str) -> bool {
     PERSONAL_DOMAINS.contains(&domain)
 }
 
-/// Remitente que casi nunca se abre: al menos 5 correos y 9 de cada 10 sin abrir. Lo fijado y lo
-/// protegido no se sugiere, porque el usuario ya dijo que le importa.
+/// Sender that is almost never opened: at least 5 messages and 9 in 10 unopened. Pinned and
+/// protected ones are not suggested, because the user already said they matter.
 pub fn is_suggestion(group: &SenderGroup) -> bool {
     group.count >= 5
         && u64::from(group.unread) * 10 >= u64::from(group.count) * 9
@@ -114,14 +114,14 @@ pub fn is_suggestion(group: &SenderGroup) -> bool {
         && !group.key.is_empty()
 }
 
-/// `true` si el asunto parece de recibo, factura, pedido o código. Prefiere avisar de más.
+/// `true` if the subject looks like a receipt, invoice, order or code. Prefers to over-warn.
 pub fn looks_transactional(subject: &str) -> bool {
     let subject = subject.to_lowercase();
     TRANSACTIONAL_PHRASES.iter().any(|p| subject.contains(p))
         || subject.split(|c: char| !c.is_alphanumeric()).any(|w| TRANSACTIONAL_WORDS.contains(&w))
 }
 
-/// En minúsculas y sin tildes, para comparar.
+/// Lowercase and without accents, for comparison.
 fn fold(text: &str) -> String {
     let plain = |c| match c {
         'á' | 'à' => 'a',
@@ -131,13 +131,13 @@ fn fold(text: &str) -> String {
         'ú' | 'ü' => 'u',
         other => other,
     };
-    // Algunos correos traen la tilde como un carácter aparte.
+    // Some mail carries the accent as a separate character.
     let accent = |c: &char| matches!(c, '\u{300}' | '\u{301}' | '\u{308}');
     text.to_lowercase().chars().filter(|c| !accent(c)).map(plain).collect()
 }
 
-/// Correos que contienen todas las palabras, o los demás si `exclude`. No distingue mayúsculas
-/// ni tildes. Sin palabras: todos.
+/// Messages containing all the words, or the others if `exclude`. Ignores case
+/// and accents. No words: all.
 pub fn message_filter(search: Option<&MessageSearch>) -> impl Fn(&MessageRow) -> bool {
     let exclude = search.is_some_and(|s| s.exclude);
     let text = search.map_or("", |s| s.text.as_str());
@@ -151,12 +151,12 @@ pub fn message_filter(search: Option<&MessageSearch>) -> impl Fn(&MessageRow) ->
     }
 }
 
-/// Reparte los grupos por dirección, ya ordenados, dentro de los dominios que reúnen varias.
+/// Splits the address groups, already sorted, into the domains that gather several.
 pub fn nest_addresses(domains: &mut [SenderGroup], addresses: Vec<SenderGroup>) {
     let index: HashMap<String, usize> = domains
         .iter()
         .enumerate()
-        // Sin dominio no hay subgrupos: su clave vacía es también la de una dirección.
+        // Without a domain there are no subgroups: its empty key is also that of an address.
         .filter(|(_, domain)| !domain.key.is_empty() && domain.addresses.len() > 1)
         .map(|(at, domain)| (domain.key.clone(), at))
         .collect();

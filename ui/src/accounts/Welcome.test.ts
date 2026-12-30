@@ -16,7 +16,7 @@ async function fill() {
   return user;
 }
 
-test("explica los requisitos y abre las páginas de Google fuera de la app", async () => {
+test("explains the requirements and opens Google pages outside the app", async () => {
   const { backend } = await setup(Welcome);
   expect(document.body).toHaveTextContent("verificación en dos pasos");
   expect(document.body).toHaveTextContent("cuentas de empresa");
@@ -29,7 +29,7 @@ test("explica los requisitos y abre las páginas de Google fuera de la app", asy
   ]);
 });
 
-test("añade la cuenta, recarga y borra la contraseña sin escribirla en consola", async () => {
+test("adds the account, reloads and clears the password without logging it", async () => {
   const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
   const { backend, session } = await setup(Welcome);
   expect(password()).toHaveAttribute("type", "password");
@@ -41,7 +41,7 @@ test("añade la cuenta, recarga y borra la contraseña sin escribirla en consola
   for (const spy of spies) expect(spy).not.toHaveBeenCalled();
 });
 
-test("si falla, muestra el motivo, conserva la dirección y borra la contraseña", async () => {
+test("on failure shows why, keeps the address and clears the password", async () => {
   const backend = createMockBackend();
   await setup(Welcome, { backend });
   backend.failNext("addAccount", "auth_failed");
@@ -53,7 +53,7 @@ test("si falla, muestra el motivo, conserva la dirección y borra la contraseña
   expect(submit()).toBeEnabled();
 });
 
-test("bloquea el botón mientras conecta", async () => {
+test("locks the button while connecting", async () => {
   const backend = createMockBackend();
   let finish = () => {};
   const add = vi.fn(() => new Promise<never>((_, reject) => (finish = () => reject({ code: "network" }))));
@@ -68,7 +68,7 @@ test("bloquea el botón mientras conecta", async () => {
   await vi.waitFor(() => expect(submit()).toBeEnabled());
 });
 
-test("avisa si la contraseña no se podrá guardar", async () => {
+test("warns if the password cannot be saved", async () => {
   const backend = createMockBackend();
   backend.passwordsPersist = async () => false;
   await setup(Welcome, { backend });

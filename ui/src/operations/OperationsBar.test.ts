@@ -31,7 +31,7 @@ async function change(backend: MockBackend, value: Partial<Operation>) {
 }
 const text = () => document.body.textContent!.replace(/\s+/g, " ");
 
-test("en espera: cuenta atrás visible, anunciada una sola vez, y Deshacer", async () => {
+test("waiting: visible countdown, announced once, and Undo", async () => {
   const backend = await start();
   await change(backend, {});
   expect(text()).toContain("812 correos irán a la papelera en 8 s");
@@ -44,7 +44,7 @@ test("en espera: cuenta atrás visible, anunciada una sola vez, y Deshacer", asy
   expect(called(backend, "undoOperation")).toEqual([[1]]);
 });
 
-test("carga las pendientes: en pausa se puede continuar o descartar", async () => {
+test("loads pending ones: paused can be continued or discarded", async () => {
   const backend = await start([operation({ state: "paused" })]);
   expect(text()).toContain("En pausa: 812 correos aún sin mover");
   await fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
@@ -54,7 +54,7 @@ test("carga las pendientes: en pausa se puede continuar o descartar", async () =
   expect(called(backend, "undoOperation")).toEqual([[1]]);
 });
 
-test("en curso muestra el progreso", async () => {
+test("running shows progress", async () => {
   const backend = await start();
   await change(backend, { state: "running", moved: 200 });
   expect(text()).toContain("200 de 812");
@@ -70,7 +70,7 @@ test.each(["partial", "failed"] as const)("%s dice cuántos se movieron, el moti
   expect(called(backend, "resumeOperation")).toEqual([[1]]);
 });
 
-test("terminada: el aviso se cierra solo a los 6 s", async () => {
+test("done: the notice closes itself after 6 s", async () => {
   const backend = await start();
   await change(backend, { state: "done", moved: 810, skipped: 2 });
   expect(text()).toContain("810 correos movidos a la papelera de Gmail");
@@ -81,7 +81,7 @@ test("terminada: el aviso se cierra solo a los 6 s", async () => {
   expect(document.querySelector("li")).toBeNull();
 });
 
-test("fallida: se puede ocultar sin reintentar", async () => {
+test("failed: can be dismissed without retrying", async () => {
   const backend = await start([operation({ state: "failed", failed: 812, error: "network" })]);
   expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   await fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
@@ -89,7 +89,7 @@ test("fallida: se puede ocultar sin reintentar", async () => {
   expect(backend.calls.some((c) => c.method === "resumeOperation")).toBe(false);
 });
 
-test("cancelada: lo explica hasta que se cierra", async () => {
+test("cancelled: explains it until closed", async () => {
   const backend = await start();
   await change(backend, { state: "cancelled", error: "uid_validity_changed" });
   await tick(10_000);
@@ -99,7 +99,7 @@ test("cancelada: lo explica hasta que se cierra", async () => {
   expect(document.querySelector("li")).toBeNull();
 });
 
-test("deshecha: confirma que no se movió nada", async () => {
+test("undone: confirms nothing was moved", async () => {
   const backend = await start();
   await change(backend, {});
   await change(backend, { state: "undone" });
@@ -108,7 +108,7 @@ test("deshecha: confirma que no se movió nada", async () => {
   expect(document.querySelector("li")).toBeNull();
 });
 
-test("si Deshacer llega tarde, lo dice", async () => {
+test("says so if Undo arrives too late", async () => {
   const backend = await start([operation()]);
   backend.failNext("undoOperation", "invalid_state");
   await fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
@@ -116,7 +116,7 @@ test("si Deshacer llega tarde, lo dice", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("La acción ya no se puede cambiar.");
 });
 
-test("un evento más nuevo que la carga inicial no se pisa", async () => {
+test("an event newer than the initial load is not overwritten", async () => {
   const backend = createMockBackend();
   let answer = (_: Operation[]) => {};
   backend.listOperations = () => new Promise((resolve) => (answer = resolve));

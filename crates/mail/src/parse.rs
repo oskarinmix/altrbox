@@ -48,7 +48,7 @@ fn google_dkim(value: &str) -> Option<bool> {
     if !server.split_ascii_whitespace().next()?.eq_ignore_ascii_case("mx.google.com") {
         return None;
     }
-    // Los puntos y coma dentro de comentarios y cadenas no separan resultados.
+    // Semicolons inside comments and strings do not separate results.
     let mut depth: usize = 0;
     let mut quoted = false;
     let mut escaped = false;
@@ -106,8 +106,8 @@ fn labels<'a>(attrs: &'a [AttributeValue<'_>]) -> Option<&'a [std::borrow::Cow<'
     })
 }
 
-/// `name` va sin barra. Gmail manda `"\\\\Inbox"`: `imap-proto` quita las comillas pero deja la
-/// barra doble. Sin ninguna barra es una etiqueta del usuario.
+/// `name` has no backslash. Gmail sends `"\\\\Inbox"`: `imap-proto` strips the quotes but keeps
+/// the double backslash. With no backslash at all it is a user label.
 fn has_system_label(labels: &[std::borrow::Cow<'_, str>], name: &str) -> bool {
     labels.iter().any(|label| {
         label
@@ -139,7 +139,7 @@ pub(crate) fn message(uid: u32, attrs: &[AttributeValue<'_>]) -> Result<Option<R
         AttributeValue::GmailMsgId(id) => Some(*id),
         _ => None,
     }) else {
-        // Una actualización espontánea puede contener solamente los indicadores.
+        // An unsolicited update may carry only the flags.
         return Ok(None);
     };
     let flags = flags(uid, attrs).ok_or_else(network)?;
@@ -163,7 +163,7 @@ pub(crate) fn message(uid: u32, attrs: &[AttributeValue<'_>]) -> Result<Option<R
         }
     }
     let headers = headers.ok_or_else(network)?;
-    // Un correo con la fecha dañada no debe impedir la lectura de los demás.
+    // An email with a broken date must not stop the others from being read.
     let date = date.or(headers.date).unwrap_or_default();
     Ok(Some(RemoteMessage {
         uid,

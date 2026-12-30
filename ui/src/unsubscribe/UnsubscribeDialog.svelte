@@ -10,9 +10,9 @@
     accountIds: number[] | null;
     groupBy: GroupBy;
     keys: string[];
-    /** Lo que se ofrece mandar a la papelera es solo lo del periodo que se ve. */
+    /** What is offered for trashing is only that of the period being viewed. */
     recent?: boolean;
-    /** `alsoTrash`: el usuario quiere además mandar lo antiguo a la papelera. */
+    /** `alsoTrash`: the user also wants to send the old ones to trash. */
     onclose: (alsoTrash: boolean) => void;
   }
   let { accountIds, groupBy, keys, recent = false, onclose }: Props = $props();
@@ -43,7 +43,7 @@
   const count = (type: string) => sections.find((s) => s.type === type)?.items.length ?? 0;
   const nobody = $derived(preview !== null && preview.items.every((i) => i.method.type === "none"));
 
-  /** Dos cuentas pueden recibir la misma página: basta un botón. */
+  /** Two accounts may get the same page: one button is enough. */
   const shown = $derived(
     (results ?? []).filter((result, index, all) => {
       const { outcome, address } = result;
@@ -82,7 +82,7 @@
       results = await session.backend.confirmUnsubscribe(preview.previewId);
     } catch (error) {
       failure = errorText(error);
-      // La vista previa pudo gastarse: se muestra una nueva antes de repetir.
+      // The preview may have been used up: a new one is shown before repeating.
       await load();
     } finally {
       sending = false;

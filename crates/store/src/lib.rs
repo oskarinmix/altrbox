@@ -1,4 +1,4 @@
-//! Almacén SQLite. El comportamiento exigido está en `altrbox_core::store_contract`.
+//! SQLite store. The required behavior is in `altrbox_core::store_contract`.
 
 mod schema;
 mod store;
@@ -13,7 +13,7 @@ use rusqlite::{Connection, OpenFlags};
 pub(crate) const DEFAULT_BODY_LIMIT: u64 = 500 * 1024 * 1024;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5_000);
 
-/// Implementación de `Store` sobre SQLite.
+/// `Store` implementation on SQLite.
 pub struct SqliteStore {
     pub(crate) inner: Mutex<Inner>,
 }
@@ -31,7 +31,7 @@ impl std::fmt::Debug for SqliteStore {
 }
 
 impl SqliteStore {
-    /// Abre o crea la base en `path`.
+    /// Opens or creates the database at `path`.
     pub fn open(path: &Path) -> Result<Self> {
         if path.exists() {
             reject_if_newer(path)?;
@@ -42,13 +42,13 @@ impl SqliteStore {
         Self::from_connection(conn)
     }
 
-    /// Base vacía en memoria, para pruebas.
+    /// Empty in-memory database, for tests.
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(storage)?;
         Self::from_connection(conn)
     }
 
-    /// Cambia el límite de `bodies`. Por defecto 500 MB.
+    /// Changes the limit of `bodies`. 500 MB by default.
     pub fn with_body_limit(self, bytes: u64) -> Self {
         if let Ok(mut inner) = self.inner.lock() {
             inner.body_limit = bytes;
@@ -59,7 +59,7 @@ impl SqliteStore {
     fn from_connection(conn: Connection) -> Result<Self> {
         configure(&conn)?;
         schema::migrate(&conn)?;
-        // Continúa la cuenta anterior: si no, lo recién abierto parecería lo más viejo.
+        // Continues the previous count: otherwise what was just opened would look the oldest.
         let body_clock = conn
             .query_row("SELECT COALESCE(MAX(last_used), 0) FROM bodies", [], |row| row.get(0))
             .map_err(storage)?;
@@ -95,7 +95,7 @@ fn reject_if_newer(path: &Path) -> Result<()> {
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(storage)?;
     let version = schema::user_version(&conn)?;
     if version > schema::SCHEMA_VERSION {
-        return Err(AltrboxError::new(ErrorCode::Storage, "versión de esquema más nueva"));
+        return Err(AltrboxError::new(ErrorCode::Storage, "newer schema version"));
     }
     Ok(())
 }
@@ -130,11 +130,11 @@ pub(crate) fn storage(err: impl std::fmt::Display) -> AltrboxError {
 }
 
 pub(crate) fn not_found() -> AltrboxError {
-    AltrboxError::new(ErrorCode::NotFound, "no existe")
+    AltrboxError::new(ErrorCode::NotFound, "not found")
 }
 
 pub(crate) fn locked() -> AltrboxError {
-    AltrboxError::new(ErrorCode::Internal, "almacén bloqueado")
+    AltrboxError::new(ErrorCode::Internal, "store lock poisoned")
 }
 
 #[cfg(test)]

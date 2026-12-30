@@ -1,4 +1,4 @@
-//! Implementación de `Store`. Las listas visibles ocultan pendientes de operaciones activas.
+//! `Store` implementation. Visible lists hide the pending items of active operations.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -39,7 +39,7 @@ impl Store for SqliteStore {
             .map_err(storage)?
             .unwrap_or(false);
         if exists {
-            return Err(AltrboxError::new(ErrorCode::AlreadyExists, "cuenta repetida"));
+            return Err(AltrboxError::new(ErrorCode::AlreadyExists, "duplicate account"));
         }
         inner
             .conn
@@ -834,7 +834,7 @@ impl Store for SqliteStore {
         rows.map(|row| {
             let (id, definition, applied) = row.map_err(storage)?;
             let draft = serde_json::from_str(&definition)
-                .map_err(|_| storage("definición de regla ilegible"))?;
+                .map_err(|_| storage("unreadable rule definition"))?;
             Ok(Rule { id, applied, draft })
         })
         .collect()
@@ -905,13 +905,13 @@ impl Store for SqliteStore {
     }
 }
 
-/// Lo que el usuario marcó en los remitentes.
+/// What the user marked on senders.
 struct Marks {
     protected: BTreeSet<String>,
     pinned: BTreeSet<String>,
 }
 
-/// Sin aplicar la búsqueda.
+/// Without applying the search.
 fn sorted_groups(
     visible: &[Visible],
     marks: &Marks,

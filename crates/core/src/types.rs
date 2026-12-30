@@ -1,14 +1,14 @@
-//! Todo lo que cruza a la interfaz se serializa en camelCase. Fechas: segundos Unix en UTC.
+//! Everything crossing to the UI is serialized in camelCase. Dates: Unix seconds in UTC.
 
 use serde::{Deserialize, Serialize};
 
 pub type AccountId = i64;
-/// Identificador local de un correo, estable mientras no cambie UIDVALIDITY.
+/// Local identifier of a message, stable while UIDVALIDITY does not change.
 pub type MessageId = i64;
 pub type OperationId = i64;
 pub type RuleId = i64;
 
-/// Texto secreto. `Debug` no lo muestra y no se puede serializar.
+/// Secret text. `Debug` does not show it and it cannot be serialized.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
@@ -27,7 +27,7 @@ impl std::fmt::Debug for Secret {
     }
 }
 
-// ---------- Cuentas ----------
+// ---------- Accounts ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,14 +56,14 @@ pub struct NewAccount {
     pub folders: MailFolders,
 }
 
-/// Nombres reales de las carpetas, detectados por `\All` y `\Trash`.
+/// Real folder names, detected by `\All` and `\Trash`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailFolders {
     pub all_mail: String,
     pub trash: String,
 }
 
-// ---------- Correo remoto ----------
+// ---------- Remote mail ----------
 
 #[derive(Debug, Clone)]
 pub struct Credentials {
@@ -84,7 +84,7 @@ pub struct MailboxStatus {
 pub struct UnsubscribeHeaders {
     pub list_unsubscribe: String,
     pub list_unsubscribe_post: Option<String>,
-    /// `dkim=pass` en un `Authentication-Results` añadido por Google.
+    /// `dkim=pass` in an `Authentication-Results` added by Google.
     pub dkim_pass: bool,
 }
 
@@ -93,16 +93,16 @@ pub struct RemoteMessage {
     pub uid: u32,
     pub gmail_id: u64,
     pub from_name: Option<String>,
-    /// Tal como llega; quien la guarda la normaliza con `sender::normalize_address`.
+    /// As received; whoever stores it normalizes it with `sender::normalize_address`.
     pub from_address: String,
     pub subject: String,
-    /// Fecha de recepción (INTERNALDATE).
+    /// Date received (INTERNALDATE).
     pub date: i64,
     pub size: u32,
     pub seen: bool,
     pub flagged: bool,
     pub in_inbox: bool,
-    /// Enviado o borrador que no está en recibidos. No se guarda.
+    /// Sent or draft that is not in the inbox. Not stored.
     pub outgoing: bool,
     pub unsubscribe: Option<UnsubscribeHeaders>,
 }
@@ -113,11 +113,11 @@ pub struct RemoteFlags {
     pub seen: bool,
     pub flagged: bool,
     pub in_inbox: bool,
-    /// Enviado o borrador fuera de Recibidos: no se guarda.
+    /// Sent or draft outside the inbox: not stored.
     pub outgoing: bool,
 }
 
-/// Avance de una cuenta. El análisis va de `highest_uid` hacia abajo.
+/// Progress of an account. The scan goes from `highest_uid` downwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SyncState {
     pub uid_validity: Option<u32>,
@@ -127,13 +127,13 @@ pub struct SyncState {
     pub last_sync_at: Option<i64>,
 }
 
-// ---------- Remitentes y listas ----------
+// ---------- Senders and lists ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GroupBy {
     Address,
-    /// Dominio registrable; en correo personal (gmail.com…) se usa la dirección.
+    /// Registrable domain; for personal mail (gmail.com…) the address is used.
     Domain,
 }
 
@@ -146,11 +146,11 @@ pub enum SenderSort {
     Name,
 }
 
-/// Pestañas de Gmail. Cada correo está en una sola.
+/// Gmail tabs. Each message is in exactly one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Category {
-    /// Lo que no está en ninguna de las otras.
+    /// What is in none of the others.
     Primary,
     Promotions,
     Social,
@@ -159,7 +159,7 @@ pub enum Category {
 }
 
 impl Category {
-    /// Como la nombra la búsqueda de Gmail (`category:…`). También se guarda así.
+    /// As Gmail search names it (`category:…`). Also stored this way.
     pub fn name(self) -> &'static str {
         match self {
             Self::Primary => "primary",
@@ -171,32 +171,32 @@ impl Category {
     }
 }
 
-/// Correos que se ven en una pestaña o categoría.
+/// Messages shown in a tab or category.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MailScope {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
-    /// `None`: todas, también lo que aún no está clasificado.
+    /// `None`: all, including what is not classified yet.
     pub category: Option<Category>,
-    /// Solo los recibidos desde esta fecha.
+    /// Only those received since this date.
     pub since: Option<i64>,
 }
 
-/// `account_ids = None` significa todas las cuentas.
+/// `account_ids = None` means all accounts.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SenderQuery {
     pub account_ids: Option<Vec<AccountId>>,
     pub group_by: GroupBy,
     pub inbox_only: bool,
-    /// `None`: todas, también lo que aún no está clasificado.
+    /// `None`: all, including what is not classified yet.
     pub category: Option<Category>,
-    /// Solo los recibidos desde esta fecha.
+    /// Only those received since this date.
     pub since: Option<i64>,
-    /// Busca en nombre y dirección, sin distinguir mayúsculas.
+    /// Searches name and address, ignoring case.
     pub search: Option<String>,
-    /// Solo los que casi nunca se abren (`sender::is_suggestion`).
+    /// Only those almost never opened (`sender::is_suggestion`).
     pub suggested: bool,
     pub sort: SenderSort,
     pub descending: bool,
@@ -207,26 +207,26 @@ pub struct SenderQuery {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SenderGroup {
-    /// Dirección o dominio. Vacío: remitente desconocido.
+    /// Address or domain. Empty: unknown sender.
     pub key: String,
-    /// Nombre del correo más reciente.
+    /// Name from the most recent message.
     pub name: Option<String>,
-    /// Direcciones incluidas, ordenadas.
+    /// Included addresses, sorted.
     pub addresses: Vec<String>,
     pub count: u32,
     pub unread: u32,
     pub size_bytes: u64,
     pub last_date: i64,
     pub can_unsubscribe: bool,
-    /// Algún correo parece recibo, factura, pedido o código.
+    /// Some message looks like a receipt, invoice, order or code.
     pub transactional: bool,
-    /// Fijado arriba de la lista, sea cual sea el orden.
+    /// Pinned to the top of the list, whatever the order.
     pub pinned: bool,
-    /// Alguna de sus direcciones está protegida.
+    /// One of its addresses is protected.
     pub protected: bool,
     pub unsubscribe_requested_at: Option<i64>,
     pub per_account: Vec<AccountCount>,
-    /// Al agrupar por dominio, sus direcciones si hay más de una, en el orden pedido.
+    /// When grouping by domain, its addresses if more than one, in the requested order.
     pub subgroups: Vec<SenderGroup>,
 }
 
@@ -245,29 +245,29 @@ pub struct SenderPage {
     pub total_messages: u32,
 }
 
-/// Correos con todas estas palabras en el asunto o el remitente, o justo los demás.
-/// Va en una pieza: perder `exclude` mandaría a la papelera lo contrario de lo pedido.
+/// Messages with all these words in the subject or sender, or exactly the others.
+/// It comes as one piece: losing `exclude` would trash the opposite of what was asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageSearch {
-    /// Sin palabras no se filtra nada, tampoco con `exclude`.
+    /// With no words nothing is filtered, even with `exclude`.
     pub text: String,
-    /// Los que no las contienen todas.
+    /// Those that do not contain them all.
     pub exclude: bool,
 }
 
-/// Siempre del más nuevo al más viejo.
+/// Always from newest to oldest.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageQuery {
     pub account_ids: Option<Vec<AccountId>>,
     pub group_by: GroupBy,
-    /// `None`: los de todos los remitentes.
+    /// `None`: those of all senders.
     pub key: Option<String>,
     pub inbox_only: bool,
-    /// `None`: todas, también lo que aún no está clasificado.
+    /// `None`: all, including what is not classified yet.
     pub category: Option<Category>,
-    /// Solo los recibidos desde esta fecha.
+    /// Only those received since this date.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,
     pub offset: u32,
@@ -299,7 +299,7 @@ pub struct MessagePage {
     pub total: u32,
 }
 
-// ---------- Contenido ----------
+// ---------- Content ----------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -312,7 +312,7 @@ pub struct AttachmentInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderedMessage {
-    /// HTML limpio. Las imágenes remotas llevan `data-remote-src` en lugar de `src`.
+    /// Clean HTML. Remote images carry `data-remote-src` instead of `src`.
     pub html: String,
     pub remote_images: Vec<String>,
     pub attachments: Vec<AttachmentInfo>,
@@ -332,7 +332,7 @@ pub struct OpenedMessage {
     pub content: RenderedMessage,
 }
 
-// ---------- Papelera ----------
+// ---------- Trash ----------
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -343,7 +343,7 @@ pub enum TrashTarget {
         scope: TrashScope,
         include_flagged: bool,
     },
-    /// Marcados uno a uno: incluye destacados, porque el usuario los eligió.
+    /// Picked one by one: includes starred ones, because the user chose them.
     Messages {
         ids: Vec<MessageId>,
     },
@@ -353,11 +353,11 @@ pub enum TrashTarget {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TrashScope {
     All,
-    /// Conserva los `count` más nuevos de cada remitente (cada `key`), sumando cuentas.
+    /// Keeps the `count` newest of each sender (each `key`), across accounts.
     KeepLatest {
         count: u32,
     },
-    /// Solo los anteriores a `date`.
+    /// Only those before `date`.
     OlderThan {
         date: i64,
     },
@@ -368,9 +368,9 @@ pub enum TrashScope {
 pub struct TrashSelection {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
-    /// `None`: todas, también lo que aún no está clasificado.
+    /// `None`: all, including what is not classified yet.
     pub category: Option<Category>,
-    /// Solo los recibidos desde esta fecha.
+    /// Only those received since this date.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,
     pub target: TrashTarget,
@@ -401,7 +401,7 @@ pub struct TrashPreview {
     pub senders: Vec<TrashPreviewSender>,
     pub skipped_flagged: u32,
     pub skipped_protected: u32,
-    /// Parecen recibos, pedidos o códigos. `confirm_trash` los conserva si no se aceptan.
+    /// Look like receipts, orders or codes. `confirm_trash` keeps them unless accepted.
     pub transactional: u32,
     pub transactional_size_bytes: u64,
 }
@@ -413,29 +413,29 @@ pub struct TrashPreviewSender {
     pub address: String,
     pub name: Option<String>,
     pub count: u32,
-    /// Cuántos de `count` parecen recibos, pedidos o códigos.
+    /// How many of `count` look like receipts, orders or codes.
     pub transactional: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OperationState {
-    /// Dentro del plazo para deshacer.
+    /// Within the undo window.
     Waiting,
-    /// La app se cerró durante la espera; hay que preguntar.
+    /// The app closed during the wait; the user must be asked.
     Paused,
     Running,
     Done,
-    /// Parte se movió y parte falló.
+    /// Some moved and some failed.
     Partial,
     Failed,
     Undone,
-    /// Anulada por el sistema, por ejemplo si cambió UIDVALIDITY.
+    /// Voided by the system, for example if UIDVALIDITY changed.
     Cancelled,
 }
 
 impl OperationState {
-    /// Sus correos pendientes se ocultan de las listas.
+    /// Its pending messages are hidden from the lists.
     pub fn hides_messages(self) -> bool {
         matches!(self, Self::Waiting | Self::Paused | Self::Running)
     }
@@ -455,7 +455,7 @@ pub struct Operation {
     pub error: Option<ErrorCodeText>,
 }
 
-/// Código de `ErrorCode` en snake_case, tal como se guarda.
+/// `ErrorCode` code in snake_case, as stored.
 pub type ErrorCodeText = String;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -482,18 +482,18 @@ pub struct OperationItem {
     pub state: ItemState,
 }
 
-// ---------- Etiquetar, archivar y marcar como abiertos ----------
+// ---------- Label, archive and mark as opened ----------
 
-/// Lo mismo que se puede mandar a la papelera. Etiquetar, archivar y marcar no borran nada,
-/// así que alcanzan también a destacados y protegidos.
+/// The same things that can be trashed. Labeling, archiving and marking delete nothing,
+/// so they also reach starred and protected ones.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageSelection {
     pub account_ids: Option<Vec<AccountId>>,
     pub inbox_only: bool,
-    /// `None`: todas, también lo que aún no está clasificado.
+    /// `None`: all, including what is not classified yet.
     pub category: Option<Category>,
-    /// Solo los recibidos desde esta fecha.
+    /// Only those received since this date.
     pub since: Option<i64>,
     pub search: Option<MessageSearch>,
     pub target: SelectionTarget,
@@ -506,15 +506,15 @@ pub enum SelectionTarget {
     Messages { ids: Vec<MessageId> },
 }
 
-// ---------- Reglas ----------
+// ---------- Rules ----------
 
-/// Se aplica a los correos que llegan, en todas las cuentas. También se guarda así, en JSON.
-/// `rules::clean_rule` la valida.
+/// Applies to arriving messages, in all accounts. Also stored this way, as JSON.
+/// `rules::clean_rule` validates it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleDraft {
     pub enabled: bool,
-    /// Direcciones, o dominios con sus subdominios. Basta con uno. Vacío: cualquiera.
+    /// Addresses, or domains with their subdomains. One match is enough. Empty: anyone.
     pub senders: Vec<String>,
     pub search: Option<MessageSearch>,
     pub action: RuleAction,
@@ -523,14 +523,14 @@ pub struct RuleDraft {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum RuleAction {
-    /// Nunca se lleva destacados ni protegidos. Bloquear a un remitente es una regla así.
+    /// Never takes starred or protected ones. Blocking a sender is a rule like this.
     Trash {
-        /// Conserva lo que parece un recibo, pedido o código.
+        /// Keeps what looks like a receipt, order or code.
         keep_transactional: bool,
     },
-    /// Hace al menos una de las tres cosas.
+    /// Does at least one of the three things.
     Organize {
-        /// Se crea si no existe.
+        /// Created if it does not exist.
         label: Option<String>,
         archive: bool,
         mark_seen: bool,
@@ -541,25 +541,25 @@ pub enum RuleAction {
 #[serde(rename_all = "camelCase")]
 pub struct Rule {
     pub id: RuleId,
-    /// A cuántos correos recién llegados se ha aplicado.
+    /// How many newly arrived messages it has applied to.
     pub applied: u32,
     #[serde(flatten)]
     pub draft: RuleDraft,
 }
 
-/// Lo que haría con los correos que ya están.
+/// What it would do with the messages already there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RulePreview {
-    /// Sin contar los de `kept`.
+    /// Not counting those in `kept`.
     pub total: u32,
-    /// Coinciden, pero no irían a la papelera: destacados, protegidos y, si toca, recibos.
+    /// They match, but would not go to the trash: starred, protected and, if so set, receipts.
     pub kept: u32,
-    /// Los más nuevos de `total`, hasta cinco.
+    /// The newest of `total`, up to five.
     pub samples: Vec<MessageRow>,
 }
 
-// ---------- Bajas ----------
+// ---------- Unsubscribes ----------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsubscribeSource {
@@ -597,9 +597,9 @@ pub struct UnsubscribePreview {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum UnsubscribeOutcome {
-    /// El servidor del remitente aceptó la petición; no garantiza la baja.
+    /// The sender's server accepted the request; it does not guarantee the unsubscribe.
     Requested,
-    /// El usuario debe abrir la página.
+    /// The user must open the page.
     OpenBrowser {
         url: String,
         domain: String,
@@ -620,7 +620,7 @@ pub struct UnsubscribeResult {
     pub outcome: UnsubscribeOutcome,
 }
 
-// ---------- Eventos ----------
+// ---------- Events ----------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -631,7 +631,7 @@ pub enum EngineEvent {
         total: u32,
         finished: bool,
     },
-    /// `error`: por qué terminó la última. Los cortes de red se reintentan solos.
+    /// `error`: why the last one ended. Network drops are retried on their own.
     SyncStatus {
         account_id: AccountId,
         running: bool,

@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest something Altrbox could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem first. Do not paste email content, addresses or passwords.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Altrbox to do?
+  - type: textarea
+    id: other
+    attributes:
+      label: Alternatives you have considered

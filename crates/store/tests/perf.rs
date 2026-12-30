@@ -1,4 +1,4 @@
-//! Rendimiento con 50.000 correos. Los tiempos de `list_senders` se exigen en `--release`.
+//! Performance with 50,000 messages. `list_senders` times are enforced in `--release`.
 
 use std::time::{Duration, Instant};
 
@@ -98,17 +98,16 @@ fn fifty_thousand_messages_stay_responsive() {
         let page = store.list_senders(&q).unwrap();
         let elapsed = started.elapsed();
         eprintln!(
-            "{label}: {elapsed:?} ({} grupos, {} correos)",
+            "{label}: {elapsed:?} ({} groups, {} messages)",
             page.total_groups, page.total_messages
         );
         (page, elapsed)
     };
 
-    let (by_address, address_time) =
-        measure("list_senders dirección", query(GroupBy::Address, None));
-    let (_by_domain, domain_time) = measure("list_senders dominio", query(GroupBy::Domain, None));
+    let (by_address, address_time) = measure("list_senders address", query(GroupBy::Address, None));
+    let (_by_domain, domain_time) = measure("list_senders domain", query(GroupBy::Domain, None));
     let (_by_search, search_time) =
-        measure("list_senders búsqueda", query(GroupBy::Address, Some("s12@")));
+        measure("list_senders search", query(GroupBy::Address, Some("s12@")));
 
     assert_eq!(by_address.total_messages, 50_000);
     assert_eq!(by_address.total_groups, 2_000);
@@ -130,9 +129,9 @@ fn fifty_thousand_messages_stay_responsive() {
     let trash_started = Instant::now();
     let targets = store.select_trash_targets(&selection).unwrap();
     let trash_time = trash_started.elapsed();
-    eprintln!("select_trash_targets: {trash_time:?} ({} correos)", targets.messages.len());
+    eprintln!("select_trash_targets: {trash_time:?} ({} messages)", targets.messages.len());
     eprintln!("save_batch 500: {save_500:?}");
-    eprintln!("save_batch 50.000: {save_all:?}");
+    eprintln!("save_batch 50,000: {save_all:?}");
     assert_eq!(targets.messages.len(), 10_000);
 
     let scope = MailScope {
@@ -160,14 +159,14 @@ fn fifty_thousand_messages_stay_responsive() {
     let started = Instant::now();
     let counts = store.count_messages(&scopes).unwrap();
     let count_time = started.elapsed();
-    eprintln!("count_messages (11 ámbitos): {count_time:?}");
+    eprintln!("count_messages (11 scopes): {count_time:?}");
     assert_eq!(counts, [50_000, 2_000, 4_000, 8_000, 16_000, 50_000, 0, 0, 0, 0, 0]);
-    assert!(count_time < Duration::from_millis(200), "count_messages tardó {count_time:?}");
+    assert!(count_time < Duration::from_millis(200), "count_messages took {count_time:?}");
 
     if !cfg!(debug_assertions) {
         let limit = Duration::from_millis(200);
-        assert!(address_time < limit, "list_senders por dirección tardó {address_time:?}");
-        assert!(domain_time < limit, "list_senders por dominio tardó {domain_time:?}");
-        assert!(search_time < limit, "list_senders con búsqueda tardó {search_time:?}");
+        assert!(address_time < limit, "list_senders by address took {address_time:?}");
+        assert!(domain_time < limit, "list_senders by domain took {domain_time:?}");
+        assert!(search_time < limit, "list_senders with search took {search_time:?}");
     }
 }

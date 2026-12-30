@@ -8,7 +8,7 @@
   interface Props {
     backend: Backend;
     accountIds: number[] | null;
-    /** Cuántos correos se etiquetarán. */
+    /** How many emails will be labeled. */
     count: number;
     onclose: () => void;
     onpick: (label: string) => void;
@@ -16,7 +16,7 @@
   let { backend, accountIds, count, onclose, onpick }: Props = $props();
 
   let name = $state("");
-  /** `null`: aún no han llegado. */
+  /** `null`: not arrived yet. */
   let labels = $state.raw<string[] | null>(null);
   let failed = $state(false);
   let dialog: HTMLDialogElement;
@@ -25,7 +25,7 @@
   const wanted = $derived(name.trim());
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const existing = $derived(labels?.find((label) => same(label, wanted)));
-  /** Con una ya elegida se siguen viendo todas, para poder cambiar. */
+  /** With one already chosen, all stay visible so it can be changed. */
   const shown = $derived(
     existing ? labels! : (labels ?? []).filter((label) => label.toLowerCase().includes(wanted.toLowerCase())),
   );
@@ -95,7 +95,7 @@
 <style>
   dialog {
     width: min(420px, 90vw); max-height: 85vh; padding: 20px; color: var(--text);
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.4); }
   form { display: flex; flex-direction: column; gap: 10px; }

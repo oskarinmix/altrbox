@@ -4,8 +4,8 @@ type Categories = Arc<HashMap<u32, Category>>;
 
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 const LONG_RUN: Duration = Duration::from_secs(60);
-/// El estado de los correos viejos se revisa cada hora; el de los recientes, siempre.
-/// Antes de mover un correo se vuelve a comprobar el suyo.
+/// The state of old messages is checked hourly; that of recent ones, always.
+/// Before moving a message its state is checked again.
 const FULL_CHECK: Duration = Duration::from_secs(3600);
 const RECENT: usize = 2000;
 
@@ -19,7 +19,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Con `None` repite el estado actual, para quien se perdió el aviso anterior.
+    /// With `None` repeats the current state, for whoever missed the previous notice.
     fn sync_status(
         &self,
         id: AccountId,
@@ -27,13 +27,13 @@ impl Engine {
         change: Option<bool>,
         error: Option<ErrorCode>,
     ) {
-        // Se avisa con el candado puesto para que los avisos salgan en orden.
-        let mut running = locks.running.lock().expect("estado de sincronización");
+        // Notify while holding the lock so notices go out in order.
+        let mut running = locks.running.lock().expect("sync state");
         *running = change.unwrap_or(*running);
         self.emit(EngineEvent::SyncStatus { account_id: id, running: *running, error });
     }
 
-    /// Si ya hay una en curso no añade otra: solo adelanta su próximo reintento.
+    /// If one is already running no other is added: it only brings its next retry forward.
     pub(super) fn schedule_sync(&self, id: AccountId) {
         self.launch(move |engine| async move {
             let locks = engine.locks(id).await;
@@ -50,12 +50,12 @@ impl Engine {
                 let result = engine.sync_account(id, &locks).await;
                 let code = result.as_ref().err().map(|err| err.code);
                 engine.note_auth(id, code).await;
-                // Un buzón que cambió se vuelve a analizar enseguida: no es un fallo.
+                // A mailbox that changed is scanned again right away: it is not a failure.
                 let shown = code.filter(|code| *code != ErrorCode::UidValidityChanged);
                 engine.sync_status(id, &locks, Some(false), shown);
                 match result {
                     Err(err) if err.is_retryable() || err.code == ErrorCode::UidValidityChanged => {
-                        // Un corte tras un buen rato de avance no alarga las esperas.
+                        // A drop after a good stretch of progress does not lengthen the waits.
                         if started.elapsed() > LONG_RUN {
                             pause = base;
                         }
@@ -66,7 +66,7 @@ impl Engine {
                         pause = next_backoff(pause);
                     }
                     Err(err) => {
-                        tracing::warn!(account_id = id, code = ?err.code, "Sincronización detenida");
+                        tracing::warn!(account_id = id, code = ?err.code, "Sync stopped");
                         return;
                     }
                     Ok(()) => return,
@@ -75,7 +75,7 @@ impl Engine {
         });
     }
 
-    /// Cede el turno a quien espera y comprueba que nadie reinició la cuenta entretanto.
+    /// Yields the turn to whoever is waiting and checks nobody reset the account meanwhile.
     async fn next_turn<'a>(
         &self,
         id: AccountId,
@@ -88,7 +88,7 @@ impl Engine {
         if self.store(move |store| store.sync_state(id)).await? != *saved {
             return Err(error(
                 ErrorCode::UidValidityChanged,
-                "El buzón cambió durante el análisis",
+                "The mailbox changed during the scan",
             ));
         }
         Ok(turn)
@@ -102,7 +102,7 @@ impl Engine {
                     self.reset(id).await?;
                 }
                 self.schedule_sync(id);
-                Err(error(ErrorCode::UidValidityChanged, "Cambió la identidad del buzón"))
+                Err(error(ErrorCode::UidValidityChanged, "The mailbox identity changed"))
             }
         }
     }
@@ -114,7 +114,7 @@ impl Engine {
         Ok(())
     }
 
-    /// `None` si Gmail no las da: es mejor seguir sin categorías que no sincronizar.
+    /// `None` if Gmail does not give them: better to go on without categories than not sync.
     async fn read_categories(
         &self,
         id: AccountId,
@@ -125,7 +125,7 @@ impl Engine {
         match session.categories(first, last).await {
             Ok(found) => Ok(Some(Arc::new(found))),
             Err(err) if err.code == ErrorCode::Unsupported => {
-                tracing::warn!(account_id = id, "Gmail no dio las categorías");
+                tracing::warn!(account_id = id, "Gmail did not return the categories");
                 Ok(None)
             }
             Err(err) => Err(err),
@@ -158,9 +158,9 @@ impl Engine {
         state.uid_validity = Some(mailbox.uid_validity);
         let last = mailbox.uid_next.saturating_sub(1);
         let present = if last > 0 { session.list_uids(1, last).await? } else { vec![] };
-        let last_full = *locks.full_check.lock().expect("última revisión");
+        let last_full = *locks.full_check.lock().expect("last full check");
         let full = last_full.is_none_or(|at| at.elapsed() >= FULL_CHECK);
-        // Lo ya guardado se clasifica de una vez; lo nuevo, según se guarda.
+        // What is already stored gets classified in one go; new mail, as it is saved.
         let oldest = if full || !state.backfill_done {
             1
         } else {
@@ -191,7 +191,7 @@ impl Engine {
             let stop =
                 present.partition_point(|uid| state.lowest_uid.is_none_or(|lowest| *uid < lowest));
             analyzed = present.len().saturating_sub(stop) as u32;
-            // Lo que se descarga ahora ya trae su estado.
+            // What is downloaded now already carries its state.
             checked = stop;
             for uids in present[..stop].rchunks(batch_size) {
                 if self.stopped() {
@@ -226,7 +226,7 @@ impl Engine {
             progress(analyzed);
         }
         let first = if full { checked } else { checked.max(new.saturating_sub(RECENT)) };
-        // De lo más nuevo a lo más viejo, como el primer análisis.
+        // Newest to oldest, like the first scan.
         for uids in present[first.min(new)..new].rchunks(batch_size) {
             if self.stopped() {
                 return Ok(());
@@ -238,7 +238,7 @@ impl Engine {
             }
         }
         if full {
-            *locks.full_check.lock().expect("última revisión") = Some(Instant::now());
+            *locks.full_check.lock().expect("last full check") = Some(Instant::now());
         }
         let _turn = self.next_turn(id, locks, turn, &saved).await?;
         let check_through = last.max(state.highest_uid.unwrap_or(0));

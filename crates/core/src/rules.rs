@@ -1,4 +1,4 @@
-//! Reglas automáticas: limpieza de lo que escribe el usuario y a qué correos se aplican.
+//! Automatic rules: cleaning what the user types and which messages they apply to.
 
 use crate::{
     label::clean_label,
@@ -6,9 +6,9 @@ use crate::{
     types::{MessageRow, MessageSearch, RuleAction, RuleDraft},
 };
 
-/// Dirección o dominio, tal como se compara. Acepta lo que se suele pegar: `@banco.com`,
-/// `*.banco.com`, `https://www.banco.com/inicio`. `None` si no nombra un remitente concreto;
-/// un sufijo público (`com`, `co.uk`) tampoco, porque alcanzaría a medio mundo.
+/// Address or domain, as compared. Accepts what people usually paste: `@banco.com`,
+/// `*.banco.com`, `https://www.banco.com/inicio`. `None` if it names no specific sender;
+/// nor does a public suffix (`com`, `co.uk`), since it would reach half the world.
 pub fn clean_sender(raw: &str) -> Option<String> {
     let text = raw.trim().to_lowercase();
     let text = text.trim_start_matches("https://").trim_start_matches("http://");
@@ -26,8 +26,8 @@ pub fn clean_sender(raw: &str) -> Option<String> {
     valid.then(|| domain.to_owned())
 }
 
-/// Regla lista para guardar, o `None` si no vale. Exige un remitente o un texto que contengan:
-/// con solo «no contiene» alcanzaría a casi todo el correo.
+/// Rule ready to save, or `None` if invalid. Requires a sender or a text to be contained:
+/// with only "does not contain" it would reach almost all mail.
 pub fn clean_rule(draft: &RuleDraft) -> Option<RuleDraft> {
     let mut senders: Vec<String> = Vec::new();
     for raw in draft.senders.iter().filter(|raw| !raw.trim().is_empty()) {
@@ -44,7 +44,7 @@ pub fn clean_rule(draft: &RuleDraft) -> Option<RuleDraft> {
         return None;
     }
     let action = match &draft.action {
-        // Bloquear gmail.com entero se llevaría los correos de cualquier persona.
+        // Blocking all of gmail.com would take everyone's mail.
         RuleAction::Trash { .. } if senders.iter().any(|sender| is_personal_domain(sender)) => {
             return None;
         }
@@ -65,8 +65,8 @@ pub fn clean_rule(draft: &RuleDraft) -> Option<RuleDraft> {
     Some(RuleDraft { enabled: draft.enabled, senders, search, action })
 }
 
-/// Correos a los que se aplica una regla ya limpia. Un dominio incluye sus subdominios.
-/// No mira si está activa, ni si el correo está protegido, destacado o parece un recibo.
+/// Messages an already cleaned rule applies to. A domain includes its subdomains.
+/// Ignores whether it is enabled, or the message is protected, starred or looks like a receipt.
 pub fn rule_filter(rule: &RuleDraft) -> impl Fn(&MessageRow) -> bool {
     let found = message_filter(rule.search.as_ref());
     move |row| {

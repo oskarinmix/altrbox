@@ -1,4 +1,4 @@
-//! Reescritura del HTML con el analizador y limpieza final con ammonia.
+//! HTML rewriting with the parser and a final cleanup with ammonia.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -28,7 +28,7 @@ const DROP_TAGS: &[&str] = &[
     "select", "option", "optgroup", "datalist", "keygen", "output", "dialog",
 ];
 
-// Suelen quedar sin cerrar y no se anidan sin otra etiqueta que sí cuenta.
+// Often left unclosed, and they do not nest without another tag that does count.
 const OPTIONAL_END_TAGS: &[&str] =
     &["p", "li", "dt", "dd", "tr", "td", "th", "thead", "tbody", "tfoot", "colgroup"];
 
@@ -224,7 +224,7 @@ fn rewrite_attrs(
             apply_img_src(&src, sink, &mut out);
         }
     } else if let Some(src) = src {
-        // Otras etiquetas no conservan src: evitaría peticiones.
+        // Other tags do not keep src: this avoids requests.
         let _ = src;
     }
     out

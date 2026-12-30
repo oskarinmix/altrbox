@@ -2,57 +2,57 @@ import { getContext, setContext, untrack } from "svelte";
 import type { Account, Backend, Category, EngineEvent, ErrorCode, GroupBy, MailScope, SenderGroup } from "./api";
 import { categories } from "./format";
 
-/** Una fila de remitentes: un grupo, o una dirección dentro de su dominio. */
+/** A sender row: a group, or an address within its domain. */
 export type SenderEntry = SenderGroup & {
-  /** Clave del dominio que la contiene. */
+  /** Key of the domain that contains it. */
   parent?: string;
 };
 
-/** «Hoy» empieza a medianoche; los demás cuentan horas hacia atrás desde ahora. */
+/** "Today" starts at midnight; the others count hours back from now. */
 export const periods = ["today", "day", "threeDays", "week"] as const;
 export type Period = (typeof periods)[number];
 const DAYS = { day: 1, threeDays: 3, week: 7 };
-/** Cada cuánto avanza el límite de los periodos que cuentan desde ahora, en segundos. */
+/** How often the limit of periods counted from now advances, in seconds. */
 const STEP = 300;
-/** Pausa mínima entre dos recuentos por cambios del buzón: en un análisis llegan muchos avisos. */
+/** Minimum pause between two recounts from mailbox changes: a scan sends many notices. */
 export const COUNT_GAP = 1000;
 
-/** En el orden de las pestañas; `null`: todo el correo. */
+/** In tab order; `null`: all mail. */
 const TABS = [null, ...periods];
-/** `null`: todas. */
+/** `null`: all. */
 const CATEGORY_CHOICES = [null, ...categories];
 
-/** Inicio del periodo, en segundos. */
+/** Start of the period, in seconds. */
 const startOf = (period: Period): number =>
   period === "today" ? new Date().setHours(0, 0, 0, 0) / 1000 : Math.floor(Date.now() / 1000) - DAYS[period] * 86_400;
 
-/** Estado que comparten los paneles. Lo demás vive dentro de cada panel. */
+/** State shared by the panels. The rest lives inside each panel. */
 export class Session {
   accounts = $state<Account[]>([]);
-  /** `null`: todas las cuentas. */
+  /** `null`: all accounts. */
   accountId = $state<number | null>(null);
   groupBy = $state<GroupBy>("address");
   inboxOnly = $state(false);
-  /** `null`: todas. Vale igual en los periodos y en todo el correo. */
+  /** `null`: all. Applies both to periods and to all mail. */
   category = $state<Category | null>(null);
-  /** Pestaña de un periodo: solo lo recibido en él que sigue en Recibidos. `null`: todo el correo. */
+  /** A period's tab: only what was received in it and is still in the Inbox. `null`: all mail. */
   period = $state<Period | null>(null);
   private cutoff = $state(0);
-  /** Remitente cuyos correos se ven a la derecha. */
+  /** Sender whose emails are shown on the right. */
   focused = $state<SenderEntry | null>(null);
-  /** Remitentes marcados para acciones en bloque. Un dominio y sus direcciones nunca van a la vez. */
+  /** Senders checked for bulk actions. A domain and its addresses are never both in it. */
   selected = $state<SenderEntry[]>([]);
-  /** Sube cada vez que hay que volver a pedir listas. */
+  /** Goes up every time lists must be requested again. */
   revision = $state(0);
   progress = $state<Record<number, { analyzed: number; total: number; finished: boolean }>>({});
-  /** Última sincronización de cada cuenta. `finishedAt`: la última que terminó bien. */
+  /** Last sync of each account. `finishedAt`: the last one that ended well. */
   syncs = $state<Record<number, { running: boolean; error: ErrorCode | null; finishedAt: number | null }>>({});
 
-  /** Correos de cada pestaña y categoría. `null`: aún no se saben, o falló el recuento. */
+  /** Emails in each tab and category. `null`: not known yet, or the count failed. */
   private counts = $state.raw<{ tabs: number[]; categories: number[] } | null>(null);
-  /** Sube cuando los periodos que cuentan desde ahora se han quedado atrás. */
+  /** Goes up when the periods counted from now have fallen behind. */
   private recounts = $state(0);
-  /** Inicios usados en el último recuento. */
+  /** Starts used in the last count. */
   private counted: { day: number; today: number } | null = null;
   private counting = false;
   private pending = false;
@@ -65,7 +65,7 @@ export class Session {
     return this.accountId === null ? null : [this.accountId];
   }
 
-  /** Correos a los que se limitan las listas y las acciones. */
+  /** Emails that lists and actions are limited to. */
   get scope(): MailScope {
     return {
       accountIds: this.accountIds,
@@ -75,23 +75,23 @@ export class Session {
     };
   }
 
-  /** Identifica la vista. El límite de un periodo avanza sin que la vista sea otra. */
+  /** Identifies the view. A period's limit advances without making it another view. */
   get view(): string {
     const { since: _, ...rest } = this.scope;
     return JSON.stringify([rest, this.period]);
   }
 
-  /** Cuántos correos se verían al pulsar esa pestaña. */
+  /** How many emails would be shown on clicking that tab. */
   tabCount(period: Period | null): number | undefined {
     return this.counts?.tabs[TABS.indexOf(period)];
   }
 
-  /** Cuántos correos se verían al pulsar esa categoría. */
+  /** How many emails would be shown on clicking that category. */
   categoryCount(category: Category | null): number | undefined {
     return this.counts?.categories[CATEGORY_CHOICES.indexOf(category)];
   }
 
-  /** Cómo nombrar esas filas ante el backend. Si se mezclan niveles, por dirección. */
+  /** How to name those rows to the backend. If levels are mixed, by address. */
   sendersOf(entries: SenderEntry[]): { groupBy: GroupBy; keys: string[] } {
     const nested = entries.filter((entry) => entry.parent !== undefined).length;
     if (nested > 0 && nested < entries.length)
@@ -106,9 +106,9 @@ export class Session {
     this.clearSelection();
   }
 
-  /** Pone al día el inicio del periodo. Tras medianoche, «Hoy» pasa a ser el día nuevo. */
+  /** Brings the period start up to date. After midnight, "Today" becomes the new day. */
   updatePeriod(): void {
-    // Las pestañas sin abrir también avanzan, aunque se esté viendo todo el correo.
+    // Unopened tabs advance too, even while viewing all mail.
     const { counted } = this;
     if (counted && (startOf("day") - counted.day >= STEP || startOf("today") !== counted.today)) this.recounts++;
     if (!this.period) return;
@@ -119,7 +119,7 @@ export class Session {
     this.revision++;
   }
 
-  /** Devuelve la función para dejar de escuchar. */
+  /** Returns the function that stops listening. */
   async start(): Promise<() => void> {
     const stop = await this.backend.onEvent((event) => this.handle(event));
     await this.reloadAccounts();
@@ -136,13 +136,13 @@ export class Session {
     this.revision++;
   }
 
-  /** Al cambiar de vista, las claves anteriores ya no significan lo mismo. */
+  /** When the view changes, the previous keys no longer mean the same. */
   clearSelection(): void {
     this.focused = null;
     this.selected = [];
   }
 
-  /** Lo que cambia los números, aparte del propio buzón. */
+  /** What changes the numbers, apart from the mailbox itself. */
   private get countKey(): string {
     return JSON.stringify([this.accountIds, this.inboxOnly, this.category, this.period]);
   }
@@ -155,7 +155,7 @@ export class Session {
         const key = this.countKey;
         void [this.revision, this.recounts];
         untrack(() => {
-          // Lo que pide el usuario no espera la pausa; los avisos del buzón sí.
+          // What the user asks for does not wait for the pause; mailbox notices do.
           const now = key !== last;
           last = key;
           this.recount(now);
@@ -170,7 +170,7 @@ export class Session {
     };
   }
 
-  /** Nunca hay dos recuentos a la vez: los que se piden entretanto se juntan en uno. */
+  /** There are never two counts at once: those requested meanwhile are merged into one. */
   private recount(now: boolean): void {
     if (this.counting || (this.pause !== undefined && !now)) {
       this.pending = true;
@@ -191,7 +191,7 @@ export class Session {
     const tabs = TABS.map((period): MailScope => ({
       ...current,
       inboxOnly: period !== null || this.inboxOnly,
-      // La pestaña abierta cuenta desde el mismo momento que sus listas.
+      // The open tab counts from the same moment as its lists.
       since: period === null ? null : period === this.period ? current.since : starts[period],
     }));
     const chips = CATEGORY_CHOICES.map((category): MailScope => ({ ...current, category }));
@@ -200,11 +200,11 @@ export class Session {
       const values = await this.backend.countMessages([...tabs, ...chips]);
       counts = { tabs: values.slice(0, tabs.length), categories: values.slice(tabs.length) };
     } catch {
-      // Sin números: no son imprescindibles.
+      // No numbers: they are not essential.
     }
     this.counting = false;
     if (this.stopped) return;
-    // Si la vista cambió entretanto, esta respuesta ya no vale.
+    // If the view changed meanwhile, this response is no longer valid.
     if (key !== this.countKey) return void this.count();
     this.counts = counts;
     this.pause = setTimeout(() => {
@@ -223,7 +223,7 @@ export class Session {
       const { accountId, running, error } = event;
       const finishedAt = running || error ? (this.syncs[accountId]?.finishedAt ?? null) : Date.now() / 1000;
       this.syncs = { ...this.syncs, [accountId]: { running, error, finishedAt } };
-      // Un análisis cortado deja de mostrarse en marcha hasta que se reanude.
+      // An interrupted scan stops showing as running until it resumes.
       const progress = this.progress[accountId];
       if (!running && progress) this.progress = { ...this.progress, [accountId]: { ...progress, finished: true } };
     }

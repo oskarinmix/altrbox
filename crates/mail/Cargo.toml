@@ -20,5 +20,5 @@ mail-parser.workspace = true
 rustls-platform-verifier = "0.7"
 tokio.workspace = true
 tokio-rustls = "0.26"
-# async-imap registra las órdenes y respuestas completas en TRACE.
+# async-imap logs full commands and responses at TRACE.
 log = { version = "0.4", features = ["max_level_debug"] }

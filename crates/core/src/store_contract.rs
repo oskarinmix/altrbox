@@ -1,4 +1,4 @@
-//! Comportamiento exigido a cualquier `Store`. Lo pasan `FakeStore` y la versión SQLite.
+//! Behavior required of any `Store`. `FakeStore` and the SQLite version pass it.
 
 use std::collections::HashMap;
 
@@ -70,7 +70,8 @@ fn total(store: &dyn Store) -> u32 {
     store.list_senders(&senders(GroupBy::Address)).unwrap().total_messages
 }
 
-/// Cuenta 1: 1–3 de a@tienda.com, 4 de b@tienda.com (archivado). Cuenta 2: 1 de a@tienda.com.
+/// Account 1: 1–3 from a@tienda.com, 4 from b@tienda.com (archived). Account 2:
+/// 1 from a@tienda.com.
 fn seed(store: &dyn Store) -> (AccountId, AccountId) {
     let one = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
     let two = store.add_account(&new_account("dos@gmail.com")).unwrap().id;
@@ -103,40 +104,40 @@ fn operation(store: &dyn Store, selection: &TrashSelection) -> (Operation, Vec<M
 
 type Case = (&'static str, fn(&dyn Store));
 
-/// `make` devuelve un almacén vacío cada vez.
+/// `make` returns an empty store each time.
 pub fn run_all(make: &dyn Fn() -> Box<dyn Store>) {
     let cases: &[Case] = &[
         ("cuentas", accounts),
-        ("agrupación", grouping),
-        ("búsqueda, orden y páginas", search_sort_and_paging),
-        ("lotes repetidos y enviados", batches),
-        ("novedades y desaparecidos", flags_and_missing),
-        ("selección para papelera", trash_selection),
-        ("operación completa", operation_lifecycle),
-        ("comprobación antes de ejecutar", ineligible_items),
-        ("reinicio y borrado de cuenta", reset_and_remove),
+        ("grouping", grouping),
+        ("search, sorting and pages", search_sort_and_paging),
+        ("repeated batches and sent mail", batches),
+        ("changes and missing mail", flags_and_missing),
+        ("trash selection", trash_selection),
+        ("full operation", operation_lifecycle),
+        ("check before running", ineligible_items),
+        ("account reset and removal", reset_and_remove),
         ("bajas", unsubscribes),
         ("contenido", bodies),
-        ("identificadores sin reutilizar", ids_are_never_reused),
-        ("misma fecha", same_date_keeps_arrival_order),
-        ("desde una fecha", since_a_date),
-        ("sin dominio", addresses_without_domain),
-        ("búsqueda de correos", message_search),
-        ("categorías", categories),
-        ("remitentes fijados", pinned_senders),
+        ("identifiers never reused", ids_are_never_reused),
+        ("same date", same_date_keeps_arrival_order),
+        ("since a date", since_a_date),
+        ("no domain", addresses_without_domain),
+        ("message search", message_search),
+        ("categories", categories),
+        ("pinned senders", pinned_senders),
         ("sugerencias", suggestions),
         ("contadores", counts),
         ("archivar", archiving),
-        ("reglas guardadas", saved_rules),
-        ("cola de reglas", queue_for_rules),
+        ("saved rules", saved_rules),
+        ("rule queue", queue_for_rules),
     ];
     for (name, case) in cases {
-        println!("contrato: {name}");
+        println!("contract: {name}");
         case(make().as_ref());
     }
 }
 
-/// La búsqueda vale igual para la lista y la papelera: solo se manda lo encontrado.
+/// The search works the same for the list and the trash: only what is found gets sent.
 fn message_search(store: &dyn Store) {
     seed(store);
     let words = |text: &str, exclude| Some(MessageSearch { text: text.into(), exclude });
@@ -165,7 +166,7 @@ fn message_search(store: &dyn Store) {
     assert!(found(Some("otra.com"), "último").is_empty());
     assert!(found(None, "último pedido").is_empty());
 
-    // Al revés: exactamente los que la búsqueda normal deja fuera.
+    // The reverse: exactly those the normal search leaves out.
     let others = |key, text| list(key, words(text, true));
     let rest = others(Some("tienda.com"), "ULTIMO");
     assert_eq!(rest.len(), 4);
@@ -178,7 +179,7 @@ fn message_search(store: &dyn Store) {
         search: words("re", false),
         ..trash(&["a@tienda.com", "b@tienda.com"], scope)
     };
-    // «Rebajas» por el asunto; el resto por «Nombre».
+    // "Rebajas" by the subject; the rest by "Nombre".
     assert_eq!(uids(store, &selection(TrashScope::All)).len(), 5);
     let only = TrashSelection { search: words("rebajas", false), ..selection(TrashScope::All) };
     assert_eq!(uids(store, &only), [1]);
@@ -188,7 +189,7 @@ fn message_search(store: &dyn Store) {
     assert!(targets.iter().all(|m| !m.subject.contains("Rebajas")));
 }
 
-/// La categoría limita listas y papelera. Sin clasificar, un correo no sale en ninguna.
+/// The category limits lists and trash. Unclassified, a message shows in none.
 fn categories(store: &dyn Store) {
     let (one, _) = seed(store);
     let total = |category| {
@@ -223,7 +224,7 @@ fn categories(store: &dyn Store) {
     let chosen = store.select_trash_targets(&promotions).unwrap().messages;
     assert_eq!(chosen.iter().map(|m| (m.account_id, m.uid)).collect::<Vec<_>>(), [(one, 1)]);
 
-    // Volver a guardar el correo no le quita la categoría; fuera del rango no se toca.
+    // Saving the message again keeps its category; outside the range nothing is touched.
     let again = [message(1, "a@tienda.com", "Rebajas", 10)];
     store.save_batch(one, &again, &SyncState::default()).unwrap();
     assert_eq!(total(Some(Category::Promotions)), 1);
@@ -231,7 +232,7 @@ fn categories(store: &dyn Store) {
     assert_eq!(total(Some(Category::Promotions)), 1);
 }
 
-/// Las direcciones sin dominio se juntan, pero no se despliegan: su clave se confundiría.
+/// Addresses without a domain are grouped but not expanded: their key would be ambiguous.
 fn addresses_without_domain(store: &dyn Store) {
     let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
     let batch = [message(1, "", "Hola", 1), message(2, "roto", "Hola", 2)];
@@ -241,7 +242,7 @@ fn addresses_without_domain(store: &dyn Store) {
     assert!(page.groups[0].subgroups.is_empty());
 }
 
-/// El límite de fecha vale para listas y papelera: lo anterior no se cuenta ni se toca.
+/// The date limit applies to lists and trash: older mail is neither counted nor touched.
 fn since_a_date(store: &dyn Store) {
     let (one, _) = seed(store);
     let since = Some(30);
@@ -253,7 +254,7 @@ fn since_a_date(store: &dyn Store) {
     assert_eq!(page.groups[0].count, 3);
     assert_eq!(page.groups[0].subgroups.iter().map(|g| g.count).collect::<Vec<_>>(), [2, 1]);
 
-    // Sin clave: los de todos los remitentes, del más nuevo al más antiguo.
+    // No key: those of all senders, newest to oldest.
     let all = MessageQuery {
         account_ids: None,
         group_by: GroupBy::Domain,
@@ -279,11 +280,11 @@ fn since_a_date(store: &dyn Store) {
         ..trash(&["a@tienda.com"], scope)
     };
     assert_eq!(uids(store, &selection(TrashScope::All)), [3]);
-    // El alcance se aplica dentro del límite.
+    // The scope applies within the limit.
     assert!(uids(store, &selection(TrashScope::KeepLatest { count: 1 })).is_empty());
 }
 
-/// El análisis guarda primero los nuevos: a igual fecha decide el UID, no el orden de guardado.
+/// The scan saves the new ones first: on equal dates the UID decides, not the save order.
 fn same_date_keeps_arrival_order(store: &dyn Store) {
     let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
     let state = SyncState::default();
@@ -293,7 +294,7 @@ fn same_date_keeps_arrival_order(store: &dyn Store) {
     assert_eq!(uids(store, &trash(&["a@tienda.com"], TrashScope::KeepLatest { count: 1 })), [2, 1]);
 }
 
-/// Una vista previa guarda identificadores: si se reutilizan, se movería otro correo.
+/// A preview stores identifiers: if they were reused, another message would be moved.
 fn ids_are_never_reused(store: &dyn Store) {
     let (one, two) = seed(store);
     let ids = |store: &dyn Store| -> Vec<MessageId> {
@@ -306,7 +307,7 @@ fn ids_are_never_reused(store: &dyn Store) {
     let state = SyncState::default();
     store.save_batch(one, &[message(9, "a@tienda.com", "Otro", 1)], &state).unwrap();
     let new = ids(store);
-    assert!(new.iter().all(|id| !old.contains(id)), "{new:?} repite {old:?}");
+    assert!(new.iter().all(|id| !old.contains(id)), "{new:?} repeats {old:?}");
     old.extend(new);
     store.remove_missing(one, 1, 9, &[]).unwrap();
     store.save_batch(one, &[message(10, "a@tienda.com", "Otro", 1)], &state).unwrap();
@@ -344,7 +345,7 @@ fn grouping(store: &dyn Store) {
     assert_eq!(page.total_groups, 1);
     assert_eq!(page.groups[0].key, "tienda.com");
     assert_eq!(page.groups[0].addresses, ["a@tienda.com", "b@tienda.com"]);
-    // Los subgrupos son los mismos grupos que al agrupar por dirección, en el mismo orden.
+    // The subgroups are the same groups as when grouping by address, in the same order.
     let by_address = store.list_senders(&senders(GroupBy::Address)).unwrap().groups;
     assert!(by_address.iter().all(|g| g.subgroups.is_empty()));
     assert_eq!(page.groups[0].subgroups, by_address);
@@ -352,7 +353,7 @@ fn grouping(store: &dyn Store) {
     let page = store.list_senders(&ascending).unwrap();
     assert_eq!(page.groups[0].subgroups[0].key, "b@tienda.com");
 
-    // Ni una dirección única ni el correo personal forman subgrupos.
+    // Neither a single address nor personal mail forms subgroups.
     let batch = [
         message(5, "ana@gmail.com", "x", 1),
         message(6, "luis@gmail.com", "x", 1),
@@ -394,7 +395,7 @@ fn search_sort_and_paging(store: &dyn Store) {
         keys(&SenderQuery { search: Some(" B@TIEN ".into()), ..base.clone() }),
         ["b@tienda.com"]
     );
-    // `%` y `_` son texto, no comodines.
+    // `%` and `_` are text, not wildcards.
     assert!(keys(&SenderQuery { search: Some("%".into()), ..base.clone() }).is_empty());
     assert!(keys(&SenderQuery { search: Some("a_tienda".into()), ..base.clone() }).is_empty());
     let by_name = SenderQuery { sort: SenderSort::Name, descending: false, ..base.clone() };
@@ -452,22 +453,22 @@ fn flags_and_missing(store: &dyn Store) {
     let (one, two) = seed(store);
     let flags = RemoteFlags { uid: 1, seen: true, flagged: true, in_inbox: false, outgoing: false };
     assert_eq!(store.update_flags(one, &[flags]).unwrap(), 1);
-    // Repetirlo no cambia nada.
+    // Repeating it changes nothing.
     assert_eq!(store.update_flags(one, &[flags]).unwrap(), 0);
     let unread = store.list_senders(&senders(GroupBy::Address)).unwrap().groups[0].unread;
     assert_eq!(unread, 3);
-    // Fuera del rango no se toca nada.
+    // Outside the range nothing is touched.
     assert_eq!(store.remove_missing(one, 2, 3, &[2]).unwrap(), 1);
     assert_eq!(total(store), 4);
     assert_eq!(store.remove_missing(two, 1, 10, &[]).unwrap(), 1);
     assert_eq!(total(store), 3);
-    // Uno que resulta ser enviado deja de estar en la lista.
+    // One that turns out to be sent leaves the list.
     let sent = RemoteFlags { outgoing: true, ..flags };
     assert_eq!(store.update_flags(one, &[sent]).unwrap(), 1);
     assert_eq!(total(store), 2);
 }
 
-/// Lo fijado va primero en cualquier orden, también dentro de su dominio.
+/// Pinned ones go first in any order, also within their domain.
 fn pinned_senders(store: &dyn Store) {
     let (one, _) = seed(store);
     store.save_batch(one, &[message(9, "c@otra.com", "Hola", 60)], &SyncState::default()).unwrap();
@@ -547,7 +548,7 @@ fn operation_lifecycle(store: &dyn Store) {
     let all_a = trash(&["a@tienda.com"], TrashScope::All);
     let (op, ids) = operation(store, &all_a);
     assert_eq!((op.state, op.total, op.execute_after), (Waiting, 4, 110));
-    // En espera: ocultos y no se pueden elegir otra vez.
+    // Waiting: hidden and cannot be picked again.
     assert_eq!(total(store), 1);
     assert!(uids(store, &all_a).is_empty());
 
@@ -564,7 +565,7 @@ fn operation_lifecycle(store: &dyn Store) {
     let saved = store.operation(op.id).unwrap();
     assert_eq!((saved.moved, saved.failed, saved.error.as_deref()), (3, 1, Some("network")));
     assert_eq!(store.message(ids[0]).unwrap_err().code, ErrorCode::NotFound);
-    // El fallido vuelve a verse.
+    // The failed one shows again.
     assert_eq!(total(store), 2);
     assert!(store.pending_items(op.id).unwrap().is_empty());
 
@@ -598,7 +599,7 @@ fn reset_and_remove(store: &dyn Store) {
     let mut affected = store.reset_account(one).unwrap();
     affected.sort();
     assert_eq!(affected, [both.id, only_one.id]);
-    // Queda pendiente el correo de la otra cuenta.
+    // The other account's message stays pending.
     assert_eq!(store.operation(both.id).unwrap().state, OperationState::Waiting);
     assert_eq!(store.operation(only_one.id).unwrap().state, OperationState::Cancelled);
     assert_eq!(store.pending_items(both.id).unwrap().len(), 1);
@@ -664,7 +665,7 @@ fn bodies(store: &dyn Store) {
         store.select_trash_targets(&trash(&["a@tienda.com"], TrashScope::All)).unwrap().messages[0]
             .id;
     let before = store.message(other).unwrap().seen;
-    // Los que ya no existen se omiten.
+    // Those that no longer exist are skipped.
     store.set_seen(&[id, i64::MAX], true).unwrap();
     assert!(store.message(id).unwrap().seen);
     store.set_seen(&[id], false).unwrap();
@@ -676,7 +677,7 @@ fn bodies(store: &dyn Store) {
 fn suggestions(store: &dyn Store) {
     let account = store.add_account(&new_account("uno@gmail.com")).unwrap().id;
     let mut batch = Vec::new();
-    // Diez de cada uno. Abiertos: 1 de los olvidados y 2 de los leídos.
+    // Ten of each. Opened: 1 of the forgotten ones and 2 of the read ones.
     let senders_of = ["olvidado@a.com", "leido@b.com", "fijado@c.com", "protegido@d.com", ""];
     for (n, from) in senders_of.into_iter().enumerate() {
         for i in 0..10 {
@@ -714,7 +715,7 @@ fn counts(store: &dyn Store) {
     ];
     assert_eq!(store.count_messages(&scopes).unwrap(), [5, 4, 3, 2, 2, 1, 4, 0]);
     assert!(store.count_messages(&[]).unwrap().is_empty());
-    // Lo que va camino de la papelera no cuenta.
+    // What is on its way to the trash does not count.
     operation(store, &trash(&["b@tienda.com"], TrashScope::All));
     assert_eq!(store.count_messages(&[all]).unwrap(), [4]);
 }
@@ -779,7 +780,7 @@ fn queue_for_rules(store: &dyn Store) {
     let queue = |account| -> Vec<u32> {
         store.rule_queue(account).unwrap().iter().map(|m| m.uid).collect()
     };
-    // El primer análisis no trae correos recién llegados.
+    // The first scan brings no new arrivals.
     assert!(queue(one).is_empty());
     let mut state = store.sync_state(one).unwrap();
     state.backfill_done = true;
@@ -797,11 +798,11 @@ fn queue_for_rules(store: &dyn Store) {
     let ids: Vec<_> = store.rule_queue(one).unwrap().iter().map(|m| m.id).collect();
     store.finish_rules(&[ids[1], i64::MAX], &[]).unwrap();
     assert_eq!(queue(one), [6]);
-    // Volver a guardarlos no los devuelve a la cola.
+    // Saving them again does not put them back in the queue.
     store.save_batch(one, &new, &state).unwrap();
     assert_eq!(queue(one), [6]);
 
-    // Lo que va camino de la papelera no espera a ninguna regla.
+    // What is on its way to the trash waits for no rule.
     let new = NewOperation {
         message_ids: ids,
         include_flagged: true,
@@ -812,7 +813,7 @@ fn queue_for_rules(store: &dyn Store) {
     assert!(queue(one).is_empty());
     store.finish_items(operation.id, &new.message_ids, ItemState::Moved).unwrap();
 
-    // Rescatados de la papelera: Gmail les da otro UID, pero el mismo identificador.
+    // Rescued from the trash: Gmail gives them another UID, but the same identifier.
     let rescued = |uid: u32, old: u32| {
         let mut mail = message(uid, "a@tienda.com", "Rescatado", 60);
         mail.gmail_id = message(old, "", "", 0).gmail_id;

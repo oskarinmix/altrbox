@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Formato, clippy, pruebas y búsqueda de EXPUNGE/\Deleted.
+# Format, clippy, tests and the EXPUNGE/\Deleted search.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,7 +10,7 @@ if command -v python3 >/dev/null 2>&1; then
 elif command -v python >/dev/null 2>&1; then
   PYTHON=python
 else
-  echo "hace falta Python 3 para buscar EXPUNGE y \\Deleted" >&2
+  echo "Python 3 is required to search for EXPUNGE and \\Deleted" >&2
   exit 1
 fi
 
@@ -45,7 +45,7 @@ wait_job() {
   if [[ "$code" -eq 0 ]]; then
     echo "OK  $name"
   else
-    echo "FALLO  $name" >&2
+    echo "FAIL  $name" >&2
     cat "$LOGDIR/$name.log" >&2
     failed=1
   fi
@@ -65,7 +65,7 @@ tauri_checks() {
     cargo test -p altrbox --all-features
 }
 
-# Independientes: formato, búsqueda, crates e interfaz.
+# Independent: format, search, crates and interface.
 run_job fmt cargo fmt --check
 run_job expunge "$PYTHON" "$ROOT/scripts/forbid-expunge.py"
 run_job crates crate_checks
@@ -76,17 +76,17 @@ wait_job expunge
 wait_job crates
 wait_job ui
 
-# src-tauri necesita ui/dist.
+# src-tauri needs ui/dist.
 if [[ "$failed" -eq 0 ]]; then
   if tauri_checks >"$LOGDIR/tauri.log" 2>&1; then
     echo "OK  tauri"
   else
-    echo "FALLO  tauri" >&2
+    echo "FAIL  tauri" >&2
     cat "$LOGDIR/tauri.log" >&2
     failed=1
   fi
 else
-  echo "Se omite la comprobación de src-tauri porque falló un paso previo." >&2
+  echo "Skipping the src-tauri check because an earlier step failed." >&2
 fi
 
 exit "$failed"

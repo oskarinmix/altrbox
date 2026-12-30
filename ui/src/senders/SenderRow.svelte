@@ -10,9 +10,9 @@
     groupBy: GroupBy;
     index: number;
     total: number;
-    /** Distancia desde el inicio de la lista, en píxeles. */
+    /** Distance from the start of the list, in pixels. */
     top: number;
-    /** `some`: solo algunas de sus direcciones. */
+    /** `some`: only some of its addresses. */
     mark: "all" | "some" | "none";
     expanded: boolean;
     focused: boolean;
@@ -28,9 +28,9 @@
     onnavigate,
   }: Props = $props();
 
-  // Por dominio la clave es el dominio; los correos personales conservan la dirección.
+  // By domain the key is the domain; personal mail keeps the address.
   const isDomain = $derived(groupBy === "domain" && group.key !== "" && !group.key.includes("@"));
-  /** Dirección dentro de su dominio: lo que la distingue es la dirección, no el nombre. */
+  /** Address inside its domain: the address sets it apart, not the name. */
   const child = $derived(group.parent !== undefined);
   const title = $derived(
     group.key === "" ? t("Unknown sender", "Remitente desconocido") : isDomain || child ? group.key : (group.name ?? group.key),
@@ -42,7 +42,7 @@
     : `${formatCount(group.addresses.length)} ${t("addresses", "direcciones")}`,
   );
   const label = $derived(address ? `${title} ${address}` : title);
-  /** Tono estable por remitente, para reconocerlo de un vistazo. */
+  /** Stable hue per sender, to recognise it at a glance. */
   const hue = $derived([...group.key].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7));
   const initial = $derived((title.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase());
 </script>
@@ -105,15 +105,14 @@
     display: flex; align-items: center; gap: 8px; padding: 0 8px;
     border-bottom: 1px solid var(--border); background: var(--surface);
   }
-  li.checked, li.focused { background: var(--selected); }
-  li.focused { box-shadow: inset 3px 0 0 var(--accent); }
+  li.checked, li.focused { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
   input { flex: none; margin: 0 4px; }
   .expand { flex: none; width: 24px; padding: 0; margin-right: -4px; color: var(--muted); border-color: transparent; background: none; }
   .expand.unfolded :global(svg) { transform: rotate(90deg); }
   .avatar {
     flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-    font-size: 13px; font-weight: 600; color: light-dark(hsl(var(--hue) 55% 28%), hsl(var(--hue) 60% 82%));
-    background: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 28%));
+    font-size: 13px; font-weight: 700; color: light-dark(hsl(var(--hue) 50% 24%), hsl(var(--hue) 55% 84%));
+    background: light-dark(hsl(var(--hue) 45% 87%), hsl(var(--hue) 28% 27%));
   }
   @container (max-width: 520px) { .avatar { display: none; } }
   .child .avatar { width: 22px; height: 22px; font-size: 11px; }
@@ -128,11 +127,11 @@
   .figures { align-items: flex-end; white-space: nowrap; }
   .line { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
   .name, .address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .name { font-weight: 500; }
+  .name { font-weight: 700; }
   .small { font-size: 12px; min-height: 16px; }
   .badge {
-    flex: none; white-space: nowrap; padding: 0 5px; font-size: 11px; color: var(--accent);
-    border: 1px solid currentColor; border-radius: 4px;
+    flex: none; white-space: nowrap; padding: 0 5px; font-size: 11px; color: var(--muted);
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
   }
   .mark { flex: none; width: 28px; padding: 0; margin-left: -4px; border-color: transparent; background: none; color: var(--accent); }
   .mark.off { opacity: 0; color: var(--muted); }

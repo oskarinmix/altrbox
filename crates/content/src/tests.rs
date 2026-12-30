@@ -95,7 +95,7 @@ fn removes_active_content() {
         "script", "iframe", "object", "embed", "form", "input", "button", "meta", "base", "link",
         "svg", "math",
     ] {
-        assert!(!contains_tag(html, tag), "quedó <{tag}> en {html}");
+        assert!(!contains_tag(html, tag), "<{tag}> left in {html}");
     }
     let lower = html.to_ascii_lowercase();
     assert!(!lower.contains("onclick"), "{html}");
@@ -105,7 +105,7 @@ fn removes_active_content() {
         let href = href.trim().to_ascii_lowercase();
         assert!(
             !href.starts_with("javascript:") && !href.starts_with("data:"),
-            "enlace peligroso {href} en {html}"
+            "dangerous link {href} in {html}"
         );
     }
     assert!(html.contains("Hola"), "{html}");
@@ -135,15 +135,15 @@ fn no_remote_requests() {
         let src = src.trim().to_ascii_lowercase();
         assert!(
             !src.starts_with("http://") && !src.starts_with("https://") && !src.starts_with("//"),
-            "src remoto {src} en {html}"
+            "remote src {src} in {html}"
         );
     }
     for style in attr_values(html, "style") {
         let compact: String =
             style.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
-        assert!(!compact.contains("url("), "url en style {style}");
-        assert!(!compact.contains("@import"), "@import en style {style}");
-        assert!(!compact.contains("\\75"), "escape CSS en {style}");
+        assert!(!compact.contains("url("), "url in style {style}");
+        assert!(!compact.contains("@import"), "@import in style {style}");
+        assert!(!compact.contains("\\75"), "CSS escape in {style}");
     }
     assert!(
         html.contains("data-remote-src=\"https://cdn.example/logo.png\"")
@@ -318,7 +318,7 @@ fn links_allow_only_http_https_mailto() {
             href.starts_with("http://")
                 || href.starts_with("https://")
                 || href.starts_with("mailto:"),
-            "href no permitido {href} en {html}"
+            "disallowed href {href} in {html}"
         );
     }
 }
@@ -329,7 +329,7 @@ fn plain_text_is_escaped_with_paragraphs_and_links() {
         .render(&text_mail(
             "Hola <b>mundo</b> & amigos\n\nVisita https://tienda.example/oferta hoy.\nSegunda línea.",
         ))
-        .expect("texto");
+        .expect("text");
     let html = &rendered.html;
     assert!(html.contains("&lt;b&gt;mundo&lt;/b&gt;"), "{html}");
     assert!(html.contains("&amp;"), "{html}");
@@ -426,7 +426,7 @@ fn attachments_sanitize_names() {
          \r\n\
          x\r\n\
          --mix--\r\n";
-    let rendered = renderer().render(raw).expect("adjuntos");
+    let rendered = renderer().render(raw).expect("attachments");
     let names: Vec<_> = rendered.attachments.iter().map(|a| a.name.as_str()).collect();
     assert!(names.contains(&"secreto.pdf"), "{:?}", rendered.attachments);
     assert!(
@@ -434,7 +434,7 @@ fn attachments_sanitize_names() {
         "{:?}",
         rendered.attachments
     );
-    assert!(names.contains(&"adjunto"), "{:?}", rendered.attachments);
+    assert!(names.contains(&"attachment"), "{:?}", rendered.attachments);
     for attachment in &rendered.attachments {
         assert!(!attachment.name.contains('/'), "{}", attachment.name);
         assert!(!attachment.name.contains('\\'), "{}", attachment.name);
@@ -446,12 +446,12 @@ fn attachments_sanitize_names() {
 
 #[test]
 fn robustness_empty_truncated_charset_nested_and_large() {
-    let empty = renderer().render(b"").expect("vacío");
+    let empty = renderer().render(b"").expect("empty");
     assert!(empty.attachments.is_empty());
 
     let truncated = renderer()
         .render(b"From: Ana <ana@example.com>\r\nContent-Type: text/html\r\n\r\n<p>hola")
-        .expect("truncado");
+        .expect("truncated");
     assert!(truncated.html.contains("hola"), "{}", truncated.html);
 
     let unknown = renderer()
@@ -467,18 +467,18 @@ fn robustness_empty_truncated_charset_nested_and_large() {
     assert!(latin1.html.contains("café") || latin1.html.contains("caf"), "{}", latin1.html);
 
     let nested = format!("{}hola{}", "<div>".repeat(1500), "</div>".repeat(1500));
-    let nested_rendered = renderer().render(&html_mail(&nested)).expect("anidado");
+    let nested_rendered = renderer().render(&html_mail(&nested)).expect("nested");
     assert!(nested_rendered.html.contains("hola"), "{}", nested_rendered.html);
 
     let mut large = String::from("<p>");
     large.push_str(&"x".repeat(10 * 1024 * 1024));
     large.push_str("</p>");
     let start = Instant::now();
-    let large_rendered = renderer().render(&html_mail(&large)).expect("grande");
+    let large_rendered = renderer().render(&html_mail(&large)).expect("large");
     let elapsed = start.elapsed();
     assert!(large_rendered.html.contains('x'));
     if !cfg!(debug_assertions) {
-        assert!(elapsed < Duration::from_secs(5), "tardó {elapsed:?} en release");
+        assert!(elapsed < Duration::from_secs(5), "took {elapsed:?} in release");
     }
 }
 
@@ -488,7 +488,7 @@ fn keeps_css_functions_and_following_declarations() {
         r#"<p style="color:rgb(1, 2, 3); width:calc(100% - (2px * 3)); margin:0">A</p>"#,
     );
     for expected in ["rgb(1, 2, 3)", "calc(100% - (2px * 3))", "margin:0"] {
-        assert!(rendered.html.contains(expected), "falta {expected} en {}", rendered.html);
+        assert!(rendered.html.contains(expected), "missing {expected} in {}", rendered.html);
     }
 }
 
@@ -523,6 +523,6 @@ fn many_unclosed_tags_keep_links_and_images() {
 #[test]
 fn long_accented_line_is_fast() {
     let start = Instant::now();
-    renderer().render(&text_mail(&"añ".repeat(400_000))).expect("texto");
-    assert!(start.elapsed() < Duration::from_secs(5), "tardó {:?}", start.elapsed());
+    renderer().render(&text_mail(&"añ".repeat(400_000))).expect("text");
+    assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
 }

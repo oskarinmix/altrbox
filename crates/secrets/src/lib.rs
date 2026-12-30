@@ -1,16 +1,16 @@
-//! Contraseñas en el llavero del sistema. Nunca se registran ni se escriben en disco sin cifrar.
+//! Passwords in the system keychain. Never logged or written to disk unencrypted.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use altrbox_core::{AltrboxError, ErrorCode, Result, Secret, ports::SecretStore};
 
-/// Nombre de servicio en el llavero. Coincide con el identificador de Tauri.
+/// Service name in the keychain. Matches the Tauri identifier.
 const SERVICE: &str = "app.altrbox.desktop";
 /// Altrbox was called Grust. Passwords saved under this name move to `SERVICE` when first read.
 const OLD_SERVICE: &str = "app.grust.desktop";
 
-/// Llavero nativo, o memoria si el sistema no ofrece uno.
+/// Native keychain, or memory if the system has none.
 pub struct Keychain {
     persistent: bool,
     native: Option<Arc<dyn NativeStore>>,
@@ -18,12 +18,12 @@ pub struct Keychain {
 }
 
 impl Keychain {
-    /// Usa el llavero del sistema. Si no está disponible, guarda solo en memoria.
+    /// Uses the system keychain. If unavailable, keeps passwords in memory only.
     pub fn new() -> Self {
         Self::with_native(Arc::new(SystemStore))
     }
 
-    /// `true` si las contraseñas sobreviven al cierre de la aplicación.
+    /// `true` if passwords survive closing the app.
     pub fn is_persistent(&self) -> bool {
         self.persistent
     }
@@ -111,7 +111,7 @@ trait NativeStore: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NativeError {
     NotFound,
-    /// Permiso cancelado, llavero bloqueado u otro fallo de acceso. No es "no existe".
+    /// Permission cancelled, keychain locked or another access failure. Not "does not exist".
     Unavailable,
     Invalid,
 }
@@ -159,18 +159,18 @@ fn map_native(error: NativeError) -> AltrboxError {
     match error {
         NativeError::NotFound => not_found(),
         NativeError::Unavailable => {
-            AltrboxError::new(ErrorCode::SecretsUnavailable, "el llavero no está disponible")
+            AltrboxError::new(ErrorCode::SecretsUnavailable, "the keychain is not available")
         }
         NativeError::Invalid => internal(),
     }
 }
 
 fn not_found() -> AltrboxError {
-    AltrboxError::new(ErrorCode::NotFound, "no hay contraseña guardada")
+    AltrboxError::new(ErrorCode::NotFound, "no saved password")
 }
 
 fn internal() -> AltrboxError {
-    AltrboxError::new(ErrorCode::Internal, "no se pudo usar el almacén de secretos")
+    AltrboxError::new(ErrorCode::Internal, "could not use the secret store")
 }
 
 #[cfg(test)]
@@ -254,9 +254,9 @@ mod tests {
     }
 
     fn assert_safe(error: &altrbox_core::AltrboxError) {
-        assert!(!error.message.contains(PASSWORD), "el mensaje no debe llevar la contraseña");
-        assert!(!error.message.contains(EMAIL), "el mensaje no debe llevar la dirección");
-        assert!(!error.message.contains('@'), "el mensaje no debe llevar una dirección");
+        assert!(!error.message.contains(PASSWORD), "the message must not contain the password");
+        assert!(!error.message.contains(EMAIL), "the message must not contain the address");
+        assert!(!error.message.contains('@'), "the message must not contain any address");
     }
 
     #[test]
@@ -342,9 +342,9 @@ mod tests {
         assert_safe(&delete_error);
     }
 
-    /// Usa el llavero real. No se ejecuta en la batería automática.
+    /// Uses the real keychain. Not run in the automated suite.
     #[test]
-    #[ignore = "toca el llavero del sistema"]
+    #[ignore = "touches the system keychain"]
     fn real_keychain_roundtrip() {
         let keychain = Keychain::new();
         if !keychain.is_persistent() {

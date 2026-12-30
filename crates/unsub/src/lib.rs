@@ -1,4 +1,4 @@
-//! Selección de bajas y conexiones web a destinos públicos.
+//! Unsubscribe method selection and web connections to public destinations.
 
 mod headers;
 mod safe_http;

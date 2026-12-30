@@ -1,5 +1,5 @@
 <script module lang="ts">
-  /** Trazos sobre una cuadrícula de 24 × 24. */
+  /** Strokes on a 24 × 24 grid. */
   const PATHS = {
     archive: "M4 4h16a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4",
     back: "M19 12H5M11 6l-6 6 6 6",
@@ -35,7 +35,7 @@
     size?: number;
     filled?: boolean;
   }
-  /** Decorativo: el nombre accesible lo pone quien lo usa. */
+  /** Decorative: whoever uses it provides the accessible name. */
   let { name, size = 16, filled = false }: Props = $props();
 </script>
 

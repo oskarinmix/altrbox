@@ -11,7 +11,7 @@ const settings = async (user: ReturnType<typeof userEvent.setup>) => {
   return within(screen.getByRole("dialog", { name: "Ajustes" }));
 };
 
-test("desde Ajustes se elige una cuenta o todas y se limpia la selección", async () => {
+test("Settings picks one account or all of them and clears the selection", async () => {
   const { session } = await setup(TopBar);
   const user = userEvent.setup();
   expect(screen.queryByText("ana@gmail.com")).toBeNull();
@@ -23,13 +23,13 @@ test("desde Ajustes se elige una cuenta o todas y se limpia la selección", asyn
   expect(session.accountId).toBe(2);
   expect(session.selected).toEqual([]);
   await user.click(dialog.getByRole("button", { name: "Listo" }));
-  // Fuera de Ajustes se avisa de que faltan cuentas por ver.
+  // Outside Settings it shows that some accounts are hidden.
   await user.click(screen.getByRole("button", { name: /^Solo trabajo@gmail.com/ }));
   expect(session.accountId).toBeNull();
   expect(screen.queryByRole("button", { name: /^Solo/ })).toBeNull();
 });
 
-test("cambia entre todo el correo y los periodos", async () => {
+test("switches between all mail and the periods", async () => {
   const { session } = await setup(TopBar);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Hoy" }));
@@ -43,7 +43,7 @@ test("cambia entre todo el correo y los periodos", async () => {
   expect(session.period).toBeNull();
 });
 
-test("muestra el progreso del análisis y lo quita al terminar", async () => {
+test("shows scan progress and removes it when done", async () => {
   const { backend } = await setup(TopBar);
   expect(screen.queryByRole("progressbar")).toBeNull();
   backend.emit({ type: "syncProgress", accountId: 1, analyzed: 62, total: 100, finished: false });
@@ -53,7 +53,7 @@ test("muestra el progreso del análisis y lo quita al terminar", async () => {
   await vi.waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
 });
 
-test("actualizar se ve trabajando hasta que termina", async () => {
+test("refresh looks busy until it ends", async () => {
   const backend = createMockBackend({ syncMs: 50 });
   await setup(TopBar, { backend });
   const user = userEvent.setup();
@@ -63,12 +63,12 @@ test("actualizar se ve trabajando hasta que termina", async () => {
   expect(working).toHaveAttribute("aria-busy", "true");
   expect(await screen.findByText(/^Actualizado \d/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Actualizar" })).toBeEnabled();
-  // También cuando la empieza Altrbox por su cuenta.
+  // Also when Altrbox starts it on its own.
   backend.emit({ type: "syncStatus", accountId: 1, running: true, error: null });
   expect(await screen.findByRole("button", { name: "Actualizando…" })).toBeInTheDocument();
 });
 
-test("cuenta por qué no se pudo actualizar", async () => {
+test("says why it could not refresh", async () => {
   const backend = createMockBackend();
   const { session } = await setup(TopBar, { backend });
   backend.emit({ type: "syncProgress", accountId: 2, analyzed: 5, total: 10, finished: false });
@@ -83,7 +83,7 @@ test("cuenta por qué no se pudo actualizar", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Algo falló");
 });
 
-test("añade otra cuenta desde Ajustes y vuelve a la lista", async () => {
+test("adds another account from Settings and returns to the list", async () => {
   const { session } = await setup(TopBar);
   const user = userEvent.setup();
   const dialog = await settings(user);
@@ -98,7 +98,7 @@ test("añade otra cuenta desde Ajustes y vuelve a la lista", async () => {
   expect(screen.getByRole("button", { name: "Ajustes" })).toHaveFocus();
 });
 
-test("Escape cierra el diálogo sin hacer nada", async () => {
+test("Escape closes the dialog and does nothing", async () => {
   const { backend } = await setup(TopBar);
   const user = userEvent.setup();
   await user.click((await settings(user)).getByRole("button", { name: "Añadir cuenta" }));
@@ -107,7 +107,7 @@ test("Escape cierra el diálogo sin hacer nada", async () => {
   expect(called(backend, "addAccount")).toEqual([]);
 });
 
-test("quitar pide confirmación y aclara que Gmail no se toca", async () => {
+test("removing asks to confirm and says Gmail is not touched", async () => {
   const { backend, session } = await setup(TopBar);
   const user = userEvent.setup();
   const dialog = await settings(user);
@@ -121,7 +121,7 @@ test("quitar pide confirmación y aclara que Gmail no se toca", async () => {
   expect(await screen.findByRole("list", { name: "Cuentas" })).not.toHaveTextContent("trabajo@gmail.com");
 });
 
-test("reconecta la cuenta que lo necesita", async () => {
+test("reconnects the account that needs it", async () => {
   const accounts = sampleAccounts();
   accounts[1]!.status = "needsReconnect";
   const { backend, session } = await setup(TopBar, { backend: createMockBackend({ accounts }) });
@@ -136,7 +136,7 @@ test("reconecta la cuenta que lo necesita", async () => {
   expect(screen.queryByRole("button", { name: /Reconectar/ })).toBeNull();
 });
 
-test("cada pestaña dice cuántos correos se verían al pulsarla", async () => {
+test("each tab says how many emails it would show", async () => {
   const now = Math.floor(Date.now() / 1000);
   const mail = (id: number, days: number, address = "a@x.test", inInbox = true): MessageRow => ({
     id, accountId: 1, address, name: null, subject: "Hola", date: now - days * 86_400, size: 1,
@@ -151,12 +151,12 @@ test("cada pestaña dice cuántos correos se verían al pulsarla", async () => {
   expect(tab("Hoy")).toHaveAccessibleDescription("1 correo");
   expect(tab("Todo el correo")).toHaveAccessibleDescription("5 correos");
   expect(called(backend, "countMessages")).toHaveLength(1);
-  // Siguen la categoría elegida.
+  // They follow the chosen category.
   session.category = "promotions";
   await vi.waitFor(() => expect(shown()).toEqual(["1", "0", "0", "0", "1"]));
 });
 
-test("si no se puede contar, no se enseñan números ni errores", async () => {
+test("if counting fails, no numbers or errors are shown", async () => {
   const backend = createMockBackend();
   backend.failNext("countMessages", "storage");
   await setup(TopBar, { backend });

@@ -48,7 +48,7 @@ fn forward_events(app: AppHandle, engine: &Engine) {
         loop {
             match events.recv().await {
                 Ok(event) => drop(app.emit("engine", event)),
-                // Se perdieron eventos: que la interfaz vuelva a pedir las listas.
+                // Events were lost: make the UI request the lists again.
                 Err(RecvError::Lagged(_)) => {
                     drop(app.emit("engine", altrbox_core::EngineEvent::SendersChanged));
                 }
@@ -100,12 +100,12 @@ fn main() {
             commands::open_external,
         ])
         .build(tauri::generate_context!())
-        .expect("no se pudo iniciar Altrbox")
+        .expect("could not start Altrbox")
         .run(|app, event| {
             if let RunEvent::Exit = event
                 && let Some(engine) = app.try_state::<Engine>()
             {
-                // Una red lenta no debe retener el cierre: el avance ya está guardado.
+                // A slow network must not delay exit: progress is already saved.
                 tauri::async_runtime::block_on(async {
                     let _ = tokio::time::timeout(Duration::from_secs(3), engine.shutdown()).await;
                 });

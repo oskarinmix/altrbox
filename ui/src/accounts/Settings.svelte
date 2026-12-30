@@ -11,7 +11,7 @@
   import Modal from "./Modal.svelte";
 
   interface Props {
-    /** Se abre directamente para reconectar esta cuenta. */
+    /** Opens straight into reconnecting this account. */
     reconnect?: Account | null;
     onclose: () => void;
   }
@@ -19,7 +19,7 @@
   const session = useSession();
 
   type View = { type: "list" | "add" } | { type: "reconnect" | "remove"; account: Account };
-  // Solo cuenta el valor con el que se abre.
+  // Only the value it opens with counts.
   // svelte-ignore state_referenced_locally
   let view = $state<View>(reconnect ? { type: "reconnect", account: reconnect } : { type: "list" });
   const removing = $derived(view.type === "remove" ? view.account : null);
@@ -50,7 +50,7 @@
       session.clearSelection();
       await session.reloadAccounts();
       busy = false;
-      // Sin cuentas se vuelve a la pantalla de bienvenida.
+      // With no accounts, back to the welcome screen.
       if (session.accounts.length > 0) await list();
       else onclose();
     } catch (error) {
@@ -127,7 +127,7 @@
 </Modal>
 
 <style>
-  h3 { margin: 0 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  h3 { margin: 0 0 4px; font-size: 13px; color: var(--muted); font-weight: 700; }
   ul { list-style: none; margin: 0 0 12px; padding: 0; }
   li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .who { display: flex; flex-direction: column; flex: 1; min-width: 0; }

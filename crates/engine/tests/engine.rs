@@ -284,7 +284,7 @@ async fn scans_newest_first_and_resumes_with_backoff() {
     engine.shutdown().await;
 }
 
-/// Avisos de estado hasta el primero que no está en marcha.
+/// Status notices up to the first one not running.
 async fn sync_statuses(
     events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
 ) -> Vec<(bool, Option<ErrorCode>)> {
@@ -303,20 +303,20 @@ async fn every_sync_reports_when_it_starts_and_ends() {
     let (engine, _) = fixture.seeded().await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     let mut events = engine.subscribe();
-    // Aunque no haya nada nuevo.
+    // Even with nothing new.
     engine.sync_now().await.unwrap();
     assert_eq!(sync_statuses(&mut events).await, [(true, None), (false, None)]);
     fixture.mail.edit(EMAIL, |mail| mail.script = vec![Some(ErrorCode::Network)]);
     engine.sync_now().await.unwrap();
     let offline = [(true, None), (false, Some(ErrorCode::Network))];
     assert_eq!(sync_statuses(&mut events).await, offline);
-    // El reintento también avisa.
+    // The retry notifies too.
     assert_eq!(sync_statuses(&mut events).await, [(true, None), (false, None)]);
     engine.shutdown().await;
 }
 
-/// Una versión anterior no reconocía las etiquetas de Gmail: nada constaba en Recibidos y se
-/// guardaban los enviados.
+/// An earlier version did not recognize Gmail labels: nothing showed as in the inbox and
+/// sent mail was stored.
 #[tokio::test]
 async fn a_sync_repairs_what_was_saved_without_labels() {
     let sent = RemoteMessage { in_inbox: false, outgoing: true, ..message(2, EMAIL, "Hola", 2) };
@@ -466,7 +466,7 @@ async fn restart_pauses_waiting_operations_and_recovers_running_operations() {
     let op = engine.confirm_trash(&preview.preview_id, false).await.unwrap();
     engine.shutdown().await;
 
-    // Simula un cierre entre UID MOVE y el registro local del resultado.
+    // Simulates a shutdown between UID MOVE and the local record of the result.
     fixture
         .store
         .transition_operation(op.id, &[OperationState::Waiting], OperationState::Running, None)
@@ -514,11 +514,11 @@ struct FailingSecrets;
 
 impl SecretStore for FailingSecrets {
     fn set(&self, _: &str, _: &Secret) -> Result<()> {
-        Err(AltrboxError::new(ErrorCode::SecretsUnavailable, "Fallo simulado"))
+        Err(AltrboxError::new(ErrorCode::SecretsUnavailable, "Simulated failure"))
     }
 
     fn get(&self, _: &str) -> Result<Secret> {
-        Err(AltrboxError::new(ErrorCode::NotFound, "Sin contraseña"))
+        Err(AltrboxError::new(ErrorCode::NotFound, "No password"))
     }
 
     fn delete(&self, _: &str) -> Result<()> {
@@ -691,7 +691,7 @@ impl WebActions for ImageWeb {
             tokio::time::sleep(Duration::from_millis(10)).await;
             self.active.fetch_sub(1, SeqCst);
             if url.ends_with("/1.png") {
-                Err(AltrboxError::new(ErrorCode::Network, "Fallo simulado"))
+                Err(AltrboxError::new(ErrorCode::Network, "Simulated failure"))
             } else {
                 self.fake.fetch_image(url).await
             }
@@ -723,7 +723,7 @@ async fn load_remote_images_skips_failures() {
         fixture.store.select_trash_targets(&trash(&[SENDER], TrashScope::All)).unwrap().messages[0]
             .id;
     let html = engine.load_remote_images(id).await.unwrap();
-    assert_eq!(html, "<p>Contenido</p><!-- 8 imágenes -->");
+    assert_eq!(html, "<p>Contenido</p><!-- 8 images -->");
     assert_eq!(web.maximum.load(std::sync::atomic::Ordering::SeqCst), 6);
     engine.shutdown().await;
 }
@@ -824,7 +824,7 @@ async fn synchronization_and_actions_share_a_connection_gate() {
     engine.shutdown().await;
 }
 
-/// Tarda diez segundos en cada lote de cabeceras, como un buzón grande.
+/// Takes ten seconds per header batch, like a large mailbox.
 struct SlowMail(FakeMail);
 struct SlowSession(Box<dyn MailSession>);
 
@@ -879,7 +879,7 @@ impl MailSession for SlowSession {
     }
 }
 
-/// Empieza un análisis lento de 50 correos y devuelve el primero que aparece.
+/// Starts a slow scan of 50 messages and returns the first one that appears.
 async fn slow_scan(fixture: &Fixture) -> (Engine, Account, MessageId) {
     let engine = Engine::start(
         Deps {
@@ -916,7 +916,7 @@ async fn reading_and_trashing_do_not_wait_for_the_first_scan() {
     engine.confirm_trash(&preview.preview_id, false).await.unwrap();
     let moved = completed(&engine, &mut events).await.moved;
     assert_eq!(moved, preview.total);
-    assert!(start.elapsed() < Duration::from_secs(60), "tardó {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(60), "took {:?}", start.elapsed());
     sync_finished(&mut events, account.id).await;
     assert_eq!(fixture.preview(&engine).await.total, 50 - moved);
     engine.shutdown().await;
@@ -958,7 +958,7 @@ async fn offline_requests_do_not_pile_up() {
     sync_finished(&mut events, account.id).await;
     tokio::time::sleep(Duration::from_secs(30)).await;
     let scans = fixture.mail.edit(EMAIL, |m| m.calls.iter().filter(|c| *c == "list_uids").count());
-    assert!(scans <= 2, "{scans} análisis seguidos");
+    assert!(scans <= 2, "{scans} scans in a row");
     engine.shutdown().await;
 }
 
@@ -996,7 +996,7 @@ async fn labels_only_the_chosen_messages_and_can_be_repeated() {
         search: None,
         target: SelectionTarget::Messages { ids },
     };
-    // Un corte a mitad: la etiqueta ya está creada y uno de los correos, etiquetado.
+    // A drop halfway: the label is already created and one of the messages labeled.
     fixture.mail.edit(EMAIL, |mail| {
         mail.calls.clear();
         mail.script = vec![None, None, None, None, None, Some(ErrorCode::Network)];
@@ -1053,7 +1053,7 @@ async fn marks_as_opened_or_not_and_keeps_what_was_done_before_a_cut() {
     assert_eq!(engine.set_seen(selection.clone(), true).await.unwrap(), 3);
     assert_eq!(seen().await, 3);
 
-    // El corte llega tras el primer lote: lo ya marcado se ve al momento.
+    // The drop comes after the first batch: what was already marked shows at once.
     let mut events = engine.subscribe();
     fixture.mail.edit(EMAIL, |mail| {
         mail.script = vec![None, None, None, Some(ErrorCode::Network)];
@@ -1087,7 +1087,7 @@ async fn categories_follow_gmail_and_are_optional() {
     assert_eq!(count(Category::Updates).await, 1);
     assert_eq!(count(Category::Primary).await, 1);
 
-    // Cambiada en Gmail, y un correo nuevo.
+    // Changed in Gmail, plus a new message.
     fixture.mail.edit(EMAIL, |mail| {
         mail.categories = [(1, Category::Promotions), (2, Category::Promotions)].into();
         mail.categories.insert(4, Category::Social);
@@ -1099,7 +1099,7 @@ async fn categories_follow_gmail_and_are_optional() {
     assert_eq!(count(Category::Updates).await, 0);
     assert_eq!(count(Category::Social).await, 1);
 
-    // Si Gmail no las da, el correo se sincroniza igual y no se clasifica a ciegas.
+    // If Gmail does not give them, the message syncs anyway and is not classified blindly.
     fixture.mail.edit(EMAIL, |mail| {
         mail.messages.insert(5, message(5, SENDER, "Otro", 5));
         mail.calls.clear();
@@ -1227,7 +1227,7 @@ async fn a_cut_after_labeling_retries_without_counting_twice() {
     fixture.mail.edit(EMAIL, |mail| {
         mail.calls.clear();
         mail.messages.insert(2, message(2, SENDER, "Oferta", 2));
-        // Exploración, etiqueta y corte al archivar.
+        // Scan, label and drop while archiving.
         mail.script = vec![None; 9];
         mail.script.push(Some(ErrorCode::Network));
     });
@@ -1258,7 +1258,7 @@ async fn a_cut_after_labeling_retries_without_counting_twice() {
     assert!(fixture.store.rule_queue(account.id).unwrap().is_empty());
     assert_eq!(engine.list_rules().await.unwrap()[0].applied, 1);
 
-    // Un rechazo definitivo de Gmail consume la cola sin sumar la regla.
+    // A permanent rejection from Gmail consumes the queue without counting for the rule.
     fixture.mail.edit(EMAIL, |mail| {
         mail.messages.insert(3, message(3, SENDER, "Oferta", 3));
         mail.script = vec![None; 8];

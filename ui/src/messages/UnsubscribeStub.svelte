@@ -1,4 +1,4 @@
-<!-- Solo para pruebas: sustituye al diálogo de bajas. -->
+<!-- Tests only: replaces the unsubscribe dialog. -->
 <script lang="ts">
   import type { GroupBy } from "../lib/api";
 

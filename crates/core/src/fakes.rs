@@ -1,4 +1,4 @@
-//! Versiones en memoria para probar sin red, disco ni llavero.
+//! In-memory versions for testing without network, disk or keychain.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{
@@ -11,10 +11,10 @@ use async_trait::async_trait;
 use crate::{AltrboxError, ErrorCode, Result, ports::*, sender, types::*};
 
 fn not_found() -> AltrboxError {
-    AltrboxError::new(ErrorCode::NotFound, "no existe")
+    AltrboxError::new(ErrorCode::NotFound, "not found")
 }
 
-// ---------- Reloj ----------
+// ---------- Clock ----------
 
 #[derive(Default)]
 pub struct FakeClock(AtomicI64);
@@ -34,7 +34,7 @@ impl Clock for FakeClock {
     }
 }
 
-// ---------- Llavero ----------
+// ---------- Keychain ----------
 
 #[derive(Default)]
 pub struct FakeSecrets(Mutex<HashMap<String, Secret>>);
@@ -53,9 +53,9 @@ impl SecretStore for FakeSecrets {
     }
 }
 
-// ---------- Contenido y web ----------
+// ---------- Content and web ----------
 
-/// Devuelve el correo como texto dentro de `<p>`.
+/// Returns the message as text inside `<p>`.
 #[derive(Default)]
 pub struct FakeRenderer;
 
@@ -68,11 +68,11 @@ impl ContentRenderer for FakeRenderer {
         })
     }
     fn with_images(&self, html: &str, images: &[FetchedImage]) -> String {
-        format!("{html}<!-- {} imágenes -->", images.len())
+        format!("{html}<!-- {} images -->", images.len())
     }
 }
 
-/// `one_click` funciona salvo para las URL en `failing`. Apunta las llamadas.
+/// `one_click` works except for the URLs in `failing`. Records the calls.
 #[derive(Default)]
 pub struct FakeWeb {
     pub failing: Mutex<BTreeSet<String>>,
@@ -95,7 +95,7 @@ impl WebActions for FakeWeb {
     async fn one_click_unsubscribe(&self, url: &str) -> Result<()> {
         self.calls.lock().unwrap().push(url.into());
         if self.failing.lock().unwrap().contains(url) {
-            return Err(AltrboxError::new(ErrorCode::Network, "fallo simulado"));
+            return Err(AltrboxError::new(ErrorCode::Network, "simulated failure"));
         }
         Ok(())
     }
@@ -105,26 +105,26 @@ impl WebActions for FakeWeb {
     }
 }
 
-// ---------- Correo ----------
+// ---------- Mail ----------
 
 pub struct FakeMailbox {
     pub password: String,
     pub uid_validity: u32,
     pub messages: BTreeMap<u32, RemoteMessage>,
     pub trash: Vec<RemoteMessage>,
-    /// Los que no están en la principal.
+    /// Those not in primary.
     pub categories: HashMap<u32, Category>,
-    /// UID de cada etiqueta.
+    /// UIDs of each label.
     pub labels: BTreeMap<String, BTreeSet<u32>>,
     pub supports_move: bool,
-    /// Errores que devolverán las próximas llamadas, en orden. `None` deja pasar una.
+    /// Errors the next calls will return, in order. `None` lets one through.
     pub script: Vec<Option<ErrorCode>>,
-    /// Si es `true`, el próximo `move_to_trash` mueve los correos y después corta la conexión.
+    /// If `true`, the next `move_to_trash` moves the messages and then drops the connection.
     pub drop_after_move: bool,
     pub calls: Vec<String>,
 }
 
-/// Un buzón por dirección. Clonar comparte el estado.
+/// One mailbox per address. Cloning shares the state.
 #[derive(Clone, Default)]
 pub struct FakeMail(pub Arc<Mutex<HashMap<String, FakeMailbox>>>);
 
@@ -148,7 +148,7 @@ impl FakeMail {
         self
     }
     pub fn edit<T>(&self, email: &str, change: impl FnOnce(&mut FakeMailbox) -> T) -> T {
-        change(self.0.lock().unwrap().get_mut(email).expect("buzón simulado"))
+        change(self.0.lock().unwrap().get_mut(email).expect("simulated mailbox"))
     }
 }
 
@@ -164,7 +164,7 @@ impl FakeSession {
             if !mailbox.script.is_empty()
                 && let Some(code) = mailbox.script.remove(0)
             {
-                return Err(AltrboxError::new(code, "fallo simulado"));
+                return Err(AltrboxError::new(code, "simulated failure"));
             }
             run(mailbox)
         })
@@ -176,13 +176,13 @@ impl MailConnector for FakeMail {
     async fn connect(&self, credentials: &Credentials) -> Result<Box<dyn MailSession>> {
         let session = FakeSession { mail: self.clone(), email: credentials.email.clone() };
         if !self.0.lock().unwrap().contains_key(&credentials.email) {
-            return Err(AltrboxError::new(ErrorCode::AuthFailed, "cuenta desconocida"));
+            return Err(AltrboxError::new(ErrorCode::AuthFailed, "unknown account"));
         }
         session.call("connect", |mailbox| {
             if mailbox.password == credentials.password.expose() {
                 Ok(())
             } else {
-                Err(AltrboxError::new(ErrorCode::AuthFailed, "clave incorrecta"))
+                Err(AltrboxError::new(ErrorCode::AuthFailed, "wrong password"))
             }
         })?;
         Ok(Box::new(session))
@@ -268,12 +268,12 @@ impl MailSession for FakeSession {
     async fn move_to_trash(&mut self, uids: &[u32], _trash: &str) -> Result<()> {
         self.call("move_to_trash", |m| {
             if !m.supports_move {
-                return Err(AltrboxError::new(ErrorCode::Unsupported, "sin MOVE"));
+                return Err(AltrboxError::new(ErrorCode::Unsupported, "no MOVE"));
             }
             let moved: Vec<_> = uids.iter().filter_map(|uid| m.messages.remove(uid)).collect();
             m.trash.extend(moved);
             if std::mem::take(&mut m.drop_after_move) {
-                return Err(AltrboxError::new(ErrorCode::Network, "corte simulado"));
+                return Err(AltrboxError::new(ErrorCode::Network, "simulated disconnect"));
             }
             Ok(())
         })
@@ -296,13 +296,13 @@ impl MailSession for FakeSession {
     }
 }
 
-// ---------- Almacén ----------
+// ---------- Store ----------
 
 #[derive(Clone)]
 struct Saved {
     row: MessageRow,
     gmail_id: u64,
-    /// Recién llegado: ninguna regla lo ha mirado aún.
+    /// Newly arrived: no rule has looked at it yet.
     queued: bool,
     category: Option<Category>,
     unsubscribe: Option<UnsubscribeHeaders>,
@@ -326,7 +326,7 @@ struct Data {
     protected: BTreeSet<String>,
     pinned: BTreeSet<String>,
     rules: BTreeMap<RuleId, Rule>,
-    /// Correos que Altrbox mandó a la papelera, por su identificador de Gmail.
+    /// Messages Altrbox sent to the trash, by their Gmail identifier.
     trashed: BTreeSet<(AccountId, u64)>,
 }
 
@@ -349,7 +349,7 @@ impl Data {
         self.next_id += 1;
         self.next_id
     }
-    /// Visibles, del más nuevo al más viejo.
+    /// Visible ones, newest to oldest.
     fn visible(
         &self,
         accounts: Option<&[AccountId]>,
@@ -377,7 +377,7 @@ impl Data {
         rows.sort_by_key(|m| std::cmp::Reverse((m.row.date, m.row.uid, m.row.id)));
         rows
     }
-    /// Grupos ordenados, sin aplicar la búsqueda.
+    /// Sorted groups, without applying the search.
     fn group(&self, q: &SenderQuery, by: GroupBy) -> Vec<SenderGroup> {
         let mut groups: BTreeMap<String, SenderGroup> = BTreeMap::new();
         for m in self.visible(q.account_ids.as_deref(), q.inbox_only, q.category, q.since) {
@@ -482,7 +482,7 @@ impl Store for FakeStore {
     fn add_account(&self, new: &NewAccount) -> Result<Account> {
         let mut d = self.0.lock().unwrap();
         if d.accounts.values().any(|a| a.email == new.email) {
-            return Err(AltrboxError::new(ErrorCode::AlreadyExists, "cuenta repetida"));
+            return Err(AltrboxError::new(ErrorCode::AlreadyExists, "duplicate account"));
         }
         let account = Account {
             id: d.id(),

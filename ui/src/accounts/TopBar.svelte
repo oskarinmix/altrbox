@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Logo from "../brand/Logo.svelte";
   import type { Account } from "../lib/api";
   import { emailCount, errorText, formatCount, formatTime, periodTab, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
@@ -6,7 +7,7 @@
   import { t } from "../lib/locale.svelte";
   import Settings from "./Settings.svelte";
 
-  /** Una sincronización sin novedades puede durar un instante: que se note que se hizo. */
+  /** A sync with nothing new can take an instant: make it visible that it ran. */
   const MIN_SPIN = 600;
 
   const session = useSession();
@@ -57,10 +58,14 @@
 </script>
 
 <div class="bar">
+  <span class="brand">
+    <span class="wide"><Logo width={124} /></span>
+    <span class="narrow"><Logo kind="symbol" width={32} /></span>
+  </span>
   <nav aria-label={t("View", "Vista")}>
     {#each [null, ...periods] as period (period)}
       {const total = $derived(session.tabCount(period))}
-      <!-- El número va como descripción: el nombre de la pestaña no cambia con cada correo. -->
+      <!-- The number is a description: the tab name does not change with each email. -->
       <button aria-current={session.period === period ? "page" : undefined} onclick={() => session.show(period)}
         title={period ? periodTitle(period) : undefined} aria-describedby={total === undefined ? undefined : `tab-${period ?? "all"}`}
       >
@@ -112,17 +117,24 @@
 {#if settings}<Settings reconnect={settings.reconnect} onclose={() => (settings = null)} />{/if}
 
 <style>
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 12px 0 8px; min-height: 48px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 12px; min-height: 48px; }
+  /* Padding and gap keep the clear space: a quarter of the symbol height. */
+  .brand { display: flex; flex: none; margin-right: 4px; }
+  .narrow { display: none; }
+  @media (max-width: 979px) {
+    .wide { display: none; }
+    .narrow { display: block; }
+  }
   nav { display: flex; align-self: stretch; gap: 4px; }
   nav button {
-    min-height: 48px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    min-height: 48px; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
     color: var(--muted);
   }
-  /* El número va debajo: la pestaña no se ensancha y la barra cabe en una fila. */
+  /* The number goes below: the tab does not widen and the bar fits in one row. */
   nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px; white-space: nowrap; }
   .label { display: inline-flex; align-items: center; gap: 6px; line-height: 18px; }
   .count { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--muted); }
-  nav button[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+  nav button[aria-current] { border-color: var(--fill); color: var(--text); font-weight: 700; }
   .chip { min-height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; background: var(--selected); }
   .end { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; }
   progress { accent-color: var(--accent); width: 120px; }

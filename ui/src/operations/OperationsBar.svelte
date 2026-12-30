@@ -10,7 +10,7 @@
 
   let operations = $state<Operation[]>([]);
   let now = $state(Date.now());
-  /** Lo que oye un lector de pantalla: cambia con el estado, no cada segundo. */
+  /** What a screen reader hears: changes with the state, not every second. */
   let announcement = $state("");
   let failure = $state<string | null>(null);
   let pending = $state<number[]>([]);
@@ -96,7 +96,7 @@
     if (op.state === "done" || op.state === "undone") timers.set(op.id, setTimeout(() => dismiss(op.id), DONE_MS));
   }
 
-  /** La lista puede llegar después que un evento: lo ya conocido es más nuevo. */
+  /** The list can arrive after an event: what is already known is newer. */
   async function load() {
     const listed = await backend.listOperations();
     for (const op of listed) if (!operations.some((o) => o.id === op.id)) apply(op);
@@ -110,7 +110,7 @@
       await run();
     } catch (error) {
       failure = errorText(error);
-      // La que ya no existe no volverá a avisar.
+      // One that no longer exists will not report again.
       if ((error as { code?: string }).code === "not_found") dismiss(id);
     } finally {
       pending = pending.filter((p) => p !== id);

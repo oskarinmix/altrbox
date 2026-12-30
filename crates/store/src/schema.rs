@@ -1,4 +1,4 @@
-//! Esquema y migraciones. `PRAGMA user_version` indica la versión aplicada.
+//! Schema and migrations. `PRAGMA user_version` holds the applied version.
 
 use altrbox_core::{AltrboxError, ErrorCode, Result};
 use rusqlite::Connection;
@@ -7,7 +7,7 @@ use crate::storage;
 
 pub(crate) const SCHEMA_VERSION: i32 = 4;
 
-// AUTOINCREMENT impide reutilizar identificadores: las vistas previas y las operaciones los guardan.
+// AUTOINCREMENT prevents reusing identifiers: previews and operations store them.
 const V1: &str = "
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,10 +93,10 @@ CREATE INDEX bodies_last_used ON bodies(last_used);
 
 const V2: &str = "CREATE TABLE pinned_senders (key TEXT PRIMARY KEY);";
 
-/// `NULL`: aún sin clasificar. Se rellena en la siguiente sincronización.
+/// `NULL`: not classified yet. Filled in on the next sync.
 const V3: &str = "ALTER TABLE messages ADD COLUMN category TEXT;";
 
-// Los correos del esquema anterior ya se consideran revisados.
+// Messages from the previous schema count as already reviewed.
 const V4: &str = "
 ALTER TABLE messages ADD COLUMN rule_pending INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX messages_rule_pending ON messages(account_id) WHERE rule_pending = 1;
@@ -119,16 +119,16 @@ pub(crate) fn user_version(conn: &Connection) -> Result<i32> {
 pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     let version = user_version(conn)?;
     if version > SCHEMA_VERSION {
-        return Err(AltrboxError::new(ErrorCode::Storage, "versión de esquema más nueva"));
+        return Err(AltrboxError::new(ErrorCode::Storage, "newer schema version"));
     }
     let steps = [V1, V2, V3, V4];
     let Some(pending) = usize::try_from(version).ok().and_then(|done| steps.get(done..)) else {
-        return Err(AltrboxError::new(ErrorCode::Storage, "versión de esquema desconocida"));
+        return Err(AltrboxError::new(ErrorCode::Storage, "unknown schema version"));
     };
     if pending.is_empty() {
         return Ok(());
     }
-    // En una transacción: un corte a medias no deja un esquema incompleto.
+    // In a transaction: a crash halfway leaves no incomplete schema.
     let tx = conn.unchecked_transaction().map_err(storage)?;
     for step in pending {
         tx.execute_batch(step).map_err(storage)?;

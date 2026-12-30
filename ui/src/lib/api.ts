@@ -1,4 +1,4 @@
-// Espejo de crates/core/src/types.rs. Fechas: segundos Unix.
+// Mirror of crates/core/src/types.rs. Dates: Unix seconds.
 
 export type AccountStatus = "ok" | "needsReconnect";
 export interface Account {
@@ -11,9 +11,9 @@ export interface Account {
 
 export type GroupBy = "address" | "domain";
 export type SenderSort = "count" | "size" | "lastDate" | "name";
-/** Pestañas de Gmail. Cada correo está en una sola; recién llegado puede no tener aún. */
+/** Gmail tabs. Each email is in only one; a just-arrived one may not have it yet. */
 export type Category = "primary" | "promotions" | "social" | "updates" | "forums";
-/** Correos que se ven en una pestaña o categoría. `category: null` son todas. */
+/** Emails shown in a tab or category. `category: null` means all. */
 export interface MailScope {
   accountIds: number[] | null;
   inboxOnly: boolean;
@@ -25,10 +25,10 @@ export interface SenderQuery {
   groupBy: GroupBy;
   inboxOnly: boolean;
   category: Category | null;
-  /** Solo los recibidos desde esta fecha. */
+  /** Only those received since this date. */
   since: number | null;
   search: string | null;
-  /** Solo los que casi nunca se abren. */
+  /** Only those that are hardly ever opened. */
   suggested: boolean;
   sort: SenderSort;
   descending: boolean;
@@ -36,7 +36,7 @@ export interface SenderQuery {
   limit: number;
 }
 export interface SenderGroup {
-  /** Vacío: remitente desconocido. */
+  /** Empty: unknown sender. */
   key: string;
   name: string | null;
   addresses: string[];
@@ -46,12 +46,12 @@ export interface SenderGroup {
   lastDate: number;
   canUnsubscribe: boolean;
   transactional: boolean;
-  /** Fijado arriba de la lista, sea cual sea el orden. */
+  /** Pinned to the top of the list, whatever the order. */
   pinned: boolean;
   protected: boolean;
   unsubscribeRequestedAt: number | null;
   perAccount: { accountId: number; count: number }[];
-  /** Al agrupar por dominio, sus direcciones si hay más de una, en el orden pedido. */
+  /** When grouping by domain, its addresses if more than one, in the requested order. */
   subgroups: SenderGroup[];
 }
 export interface SenderPage {
@@ -60,7 +60,7 @@ export interface SenderPage {
   totalMessages: number;
 }
 
-/** Correos con todas estas palabras en el asunto o el remitente; con `exclude`, los demás. */
+/** Emails with all these words in the subject or sender; with `exclude`, all the others. */
 export interface MessageSearch {
   text: string;
   exclude: boolean;
@@ -68,7 +68,7 @@ export interface MessageSearch {
 export interface MessageQuery {
   accountIds: number[] | null;
   groupBy: GroupBy;
-  /** `null`: los de todos los remitentes. */
+  /** `null`: those of all senders. */
   key: string | null;
   inboxOnly: boolean;
   category: Category | null;
@@ -118,7 +118,7 @@ export interface TrashSelection {
   search: MessageSearch | null;
   target: TrashTarget;
 }
-/** Etiquetar, archivar y marcar no borran nada: alcanzan también a destacados y protegidos. */
+/** Labeling, archiving and marking delete nothing: they also reach starred and protected ones. */
 export interface MessageSelection {
   accountIds: number[] | null;
   inboxOnly: boolean;
@@ -127,31 +127,31 @@ export interface MessageSelection {
   search: MessageSearch | null;
   target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };
 }
-/** Se aplica a los correos que llegan, en todas las cuentas, mientras Altrbox está abierto. */
+/** Applied to incoming emails, in all accounts, while Altrbox is open. */
 export interface RuleDraft {
   enabled: boolean;
-  /** Direcciones, o dominios con sus subdominios. Basta con uno. Vacío: cualquiera. */
+  /** Addresses, or domains with their subdomains. One match is enough. Empty: anyone. */
   senders: string[];
   search: MessageSearch | null;
   action: RuleAction;
 }
 export type RuleAction =
-  /** Nunca se lleva destacados ni protegidos. Bloquear a un remitente es una regla así. */
+  /** Never takes starred or protected ones. Blocking a sender is a rule like this. */
   | { type: "trash"; keepTransactional: boolean }
-  /** Hace al menos una de las tres cosas. La etiqueta se crea si no existe. */
+  /** Does at least one of the three things. The label is created if missing. */
   | { type: "organize"; label: string | null; archive: boolean; markSeen: boolean };
 export interface Rule extends RuleDraft {
   id: number;
-  /** A cuántos correos recién llegados se ha aplicado. */
+  /** How many incoming emails it has been applied to. */
   applied: number;
 }
-/** Lo que haría con los correos que ya están. */
+/** What it would do with the emails already there. */
 export interface RulePreview {
-  /** Sin contar los de `kept`. */
+  /** Not counting those in `kept`. */
   total: number;
-  /** Coinciden, pero no irían a la papelera: destacados, protegidos y, si toca, recibos. */
+  /** They match, but would not go to trash: starred, protected and, if applicable, receipts. */
   kept: number;
-  /** Los más nuevos de `total`, hasta cinco. */
+  /** The newest of `total`, up to five. */
   samples: MessageRow[];
 }
 export interface TrashPreview {
@@ -161,7 +161,7 @@ export interface TrashPreview {
   senders: { accountId: number; address: string; name: string | null; count: number; transactional: number }[];
   skippedFlagged: number;
   skippedProtected: number;
-  /** Parecen recibos, pedidos o códigos. Sin `acceptTransactional` se conservan. */
+  /** They look like receipts, orders or codes. Kept unless `acceptTransactional`. */
   transactional: number;
   transactionalSizeBytes: number;
 }
@@ -224,7 +224,7 @@ export type ErrorCode =
   | "invalid_input"
   | "storage"
   | "internal";
-/** Forma de todo rechazo de `Backend`. */
+/** Shape of every `Backend` rejection. */
 export interface AppError {
   code: ErrorCode;
   message: string;
@@ -232,52 +232,52 @@ export interface AppError {
 
 export type EngineEvent =
   | { type: "syncProgress"; accountId: number; analyzed: number; total: number; finished: boolean }
-  /** `error`: por qué terminó la última. Los cortes de red se reintentan solos. */
+  /** `error`: why the last one ended. Network drops are retried automatically. */
   | { type: "syncStatus"; accountId: number; running: boolean; error: ErrorCode | null }
   | { type: "sendersChanged" }
   | { type: "operationChanged"; operation: Operation }
   | { type: "accountStatusChanged"; accountId: number; status: AccountStatus };
 
 export interface Backend {
-  /** Prueba la conexión antes de guardar. */
+  /** Tests the connection before saving. */
   addAccount(email: string, password: string): Promise<Account>;
   reconnectAccount(accountId: number, password: string): Promise<void>;
   listAccounts(): Promise<Account[]>;
   removeAccount(accountId: number): Promise<void>;
-  /** `false`: no hay llavero y la contraseña se pide en cada inicio. */
+  /** `false`: there is no keychain and the password is asked on every start. */
   passwordsPersist(): Promise<boolean>;
   syncNow(): Promise<void>;
   listSenders(query: SenderQuery): Promise<SenderPage>;
   listMessages(query: MessageQuery): Promise<MessagePage>;
   openMessage(messageId: number): Promise<OpenedMessage>;
-  /** Devuelve el HTML con las imágenes incluidas. */
+  /** Returns the HTML with the images included. */
   loadRemoteImages(messageId: number): Promise<string>;
   previewTrash(selection: TrashSelection): Promise<TrashPreview>;
   confirmTrash(previewId: string, acceptTransactional: boolean): Promise<Operation>;
-  /** Etiquetas del usuario en Gmail. */
+  /** The user's Gmail labels. */
   listLabels(accountIds: number[] | null): Promise<string[]>;
-  /** Crea la etiqueta si no existe. Repetirlo no duplica nada. Devuelve cuántos correos se etiquetaron. */
+  /** Creates the label if missing. Repeating it duplicates nothing. Returns how many emails were labeled. */
   addLabel(selection: MessageSelection, label: string): Promise<number>;
-  /** Marca como abiertos o no abiertos. Devuelve cuántos correos se marcaron. */
+  /** Marks as opened or unopened. Returns how many emails were marked. */
   setSeen(selection: MessageSelection, seen: boolean): Promise<number>;
-  /** Archiva (`false`) o devuelve a Recibidos. Devuelve los correos que cambiaron, para poder deshacerlo. */
+  /** Archives (`false`) or returns to the Inbox. Returns the emails that changed, so it can be undone. */
   setInInbox(selection: MessageSelection, inInbox: boolean): Promise<number[]>;
-  /** Cuántos correos hay en cada uno, en el mismo orden. */
+  /** How many emails are in each one, in the same order. */
   countMessages(scopes: MailScope[]): Promise<number[]>;
-  /** De la más antigua a la más nueva. */
+  /** From oldest to newest. */
   listRules(): Promise<Rule[]>;
-  /** `ruleId: null` crea una. `invalid_input` si no dice a qué correos, si no hace nada o si algún remitente no vale. */
+  /** `ruleId: null` creates one. `invalid_input` if it does not say which emails, does nothing or a sender is not valid. */
   saveRule(ruleId: number | null, draft: RuleDraft): Promise<Rule>;
   deleteRule(ruleId: number): Promise<void>;
-  /** Mismos errores que `saveRule`. No cambia nada. */
+  /** Same errors as `saveRule`. Changes nothing. */
   previewRule(draft: RuleDraft): Promise<RulePreview>;
-  /** La aplica a los correos que ya están. La papelera va como las demás operaciones, con su plazo para deshacer. Devuelve cuántos correos. */
+  /** Applies it to the emails already there. Trashing works like other operations, with its undo window. Returns how many emails. */
   applyRule(ruleId: number): Promise<number>;
-  /** Vale en `waiting` y `paused`. */
+  /** Valid in `waiting` and `paused`. */
   undoOperation(operationId: number): Promise<Operation>;
-  /** Vale en `paused`, `partial` y `failed`. */
+  /** Valid in `paused`, `partial` and `failed`. */
   resumeOperation(operationId: number): Promise<Operation>;
-  /** Activas, en pausa, parciales y fallidas. */
+  /** Active, paused, partial and failed ones. */
   listOperations(): Promise<Operation[]>;
   previewUnsubscribe(
     accountIds: number[] | null,
@@ -286,9 +286,9 @@ export interface Backend {
   ): Promise<UnsubscribePreview>;
   confirmUnsubscribe(previewId: string): Promise<UnsubscribeResult[]>;
   setSenderProtected(addresses: string[], isProtected: boolean): Promise<void>;
-  /** `key`: dirección o dominio. Cada una se fija por separado. */
+  /** `key`: address or domain. Each one is pinned separately. */
   setSenderPinned(key: string, isPinned: boolean): Promise<void>;
-  /** Solo http, https y mailto. Abre la app del sistema. */
+  /** Only http, https and mailto. Opens the system app. */
   openExternal(url: string): Promise<void>;
   onEvent(listener: (event: EngineEvent) => void): Promise<() => void>;
 }

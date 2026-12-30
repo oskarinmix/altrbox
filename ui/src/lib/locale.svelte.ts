@@ -1,4 +1,4 @@
-/** Idioma de la interfaz: inglés salvo que se elija otro en los ajustes. */
+/** Interface language: English unless another is chosen in settings. */
 export type Locale = "en" | "es";
 
 const KEY = "altrbox.locale";
@@ -24,10 +24,10 @@ export const locale = {
     try {
       localStorage.setItem(KEY, value);
     } catch {
-      // Sin almacenamiento, el cambio dura hasta cerrar.
+      // Without storage, the change lasts until closing.
     }
   },
 };
 
-/** El texto en el idioma actual. Se escriben juntos para que no falte ninguno. */
+/** The text in the current language. Both are written together so none is missing. */
 export const t = (en: string, es: string): string => (current === "es" ? es : en);

@@ -2,40 +2,40 @@ use serde::Serialize;
 
 pub type Result<T> = std::result::Result<T, AltrboxError>;
 
-/// Códigos estables: la interfaz decide el texto a partir de ellos.
+/// Stable codes: the UI picks its text from them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
-    /// Contraseña rechazada o revocada.
+    /// Password rejected or revoked.
     AuthFailed,
-    /// Sin conexión, tiempo agotado o conexión cortada. Se puede reintentar.
+    /// Offline, timed out or disconnected. Can be retried.
     Network,
-    /// Límite del servidor o demasiadas conexiones. Reintentar con espera.
+    /// Server limit or too many connections. Retry after a wait.
     RateLimited,
-    /// Gmail no expone "Todos" por IMAP.
+    /// Gmail does not expose "All Mail" over IMAP.
     AllMailHidden,
-    /// El servidor no admite algo imprescindible, como MOVE.
+    /// The server lacks something essential, such as MOVE.
     Unsupported,
-    /// Los UID guardados ya no valen.
+    /// The stored UIDs are no longer valid.
     UidValidityChanged,
     NotFound,
     AlreadyExists,
-    /// La vista previa caducó o ya se usó.
+    /// The preview expired or was already used.
     PreviewExpired,
-    /// Falta aceptar el aviso de recibos y códigos.
+    /// The receipts and codes warning has not been accepted.
     ConfirmationRequired,
-    /// La operación ya no está en un estado que permita esto.
+    /// The operation is no longer in a state that allows this.
     InvalidState,
-    /// Dirección web rechazada por seguridad.
+    /// Web address rejected for safety.
     BlockedUrl,
-    /// El llavero del sistema no está disponible.
+    /// The system keychain is not available.
     SecretsUnavailable,
     InvalidInput,
     Storage,
     Internal,
 }
 
-/// `message` es para diagnóstico: nunca incluye contraseñas, asuntos ni direcciones.
+/// `message` is for diagnostics: it never includes passwords, subjects or addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
 #[error("{code:?}: {message}")]
 pub struct AltrboxError {

@@ -1,6 +1,6 @@
-//! Texto plano convertido a HTML escapado, con párrafos y enlaces.
+//! Plain text turned into escaped HTML, with paragraphs and links.
 
-/// Escapa el texto, separa párrafos y detecta enlaces `http`/`https`.
+/// Escapes the text, splits paragraphs and detects `http`/`https` links.
 pub fn plain_text_to_html(text: &str) -> String {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut html = String::new();

@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Dependencias de Linux
+      - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -47,9 +47,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Dependencias de la raíz
+      - name: Root dependencies
         run: npm ci
 
-      - name: Comprobaciones
+      - name: Checks
         shell: bash
         run: bash scripts/check.sh

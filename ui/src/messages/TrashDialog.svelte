@@ -12,15 +12,15 @@
     accounts: Account[];
     accountIds: number[] | null;
     inboxOnly: boolean;
-    /** Con categoría, solo se mandan los suyos. */
+    /** With a category, only its emails are sent. */
     category: Category | null;
-    /** Con fecha, solo se mandan los recibidos desde entonces. */
+    /** With a date, only those received since then are sent. */
     since: number | null;
-    /** Con filtro, solo se manda lo encontrado. */
+    /** With a filter, only what was found is sent. */
     search: MessageSearch | null;
     target: Target;
     onclose: () => void;
-    /** La operación quedó creada. */
+    /** The operation was created. */
     ondone: () => void;
   }
   let { backend, accounts, accountIds, inboxOnly, category, since, search, target, onclose, ondone }: Props = $props();
@@ -33,7 +33,7 @@
   let confirming = $state(false);
   let notice = $state<string | null>(null);
   let failure = $state<string | null>(null);
-  /** Vista previa junto a la selección que la produjo. */
+  /** Preview together with the selection that produced it. */
   let saved = $state.raw<{ selection: TrashSelection; preview: TrashPreview } | null>(null);
   let dialog: HTMLDialogElement;
   let cancel: HTMLButtonElement;
@@ -51,9 +51,9 @@
     if (target.type === "messages") return { accountIds, inboxOnly, category, since, search, target };
     return scope && { accountIds, inboxOnly, category, since, search, target: { ...target, scope, includeFlagged } };
   });
-  // Solo vale la vista previa de lo que está elegido ahora.
+  // Only the preview of what is chosen now is valid.
   const preview = $derived(saved && saved.selection === selection ? saved.preview : null);
-  /** Lo que se mandará: los que parecen recibos solo van si se marca su casilla. */
+  /** What will be sent: those that look like receipts go only if their box is checked. */
   const total = $derived(preview ? preview.total - (accept ? 0 : preview.transactional) : 0);
   const size = $derived(preview ? preview.sizeBytes - (accept ? 0 : preview.transactionalSizeBytes) : 0);
   const allowed = $derived(preview !== null && !confirming && total > 0);
@@ -219,7 +219,7 @@
 <style>
   dialog {
     width: min(520px, 90vw); max-height: 85vh; padding: 20px; color: var(--text);
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   }
   dialog[open] { display: flex; flex-direction: column; gap: 8px; }
   dialog::backdrop { background: rgb(0 0 0 / 0.4); }

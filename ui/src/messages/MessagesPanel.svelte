@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
+  import Logo from "../brand/Logo.svelte";
   import type { AppError, GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
   import { categoryName, errorText, formatCount, formatDate, formatTime, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
@@ -19,16 +20,16 @@
   let total = $state(0);
   let loading = $state(false);
   let failure = $state<string | null>(null);
-  /** Lo escrito, y lo que ya se aplica a la lista. */
+  /** What is typed, and what already applies to the list. */
   let term = $state("");
   let search = $state("");
-  /** Al revés: los que no llevan lo escrito. */
+  /** Inverted: those without the typed text. */
   let exclude = $state(false);
-  /** Es otro objeto cada vez que cambia lo que se busca. */
+  /** A new object each time the search changes. */
   const filter = $derived<MessageSearch | null>(search ? { text: search, exclude } : null);
-  /** Los marcados y la dirección de cada uno: puede haberlos más allá de lo cargado en `rows`. */
+  /** Selected ids and each one's address: some may be beyond what is loaded in `rows`. */
   const checked = new SvelteMap<number, string>();
-  /** Destacados que «Marcar todos» dejó sin marcar. */
+  /** Starred emails that "Select all" left out. */
   let starred = $state(0);
   let marking = $state(false);
   let reading = $state.raw<MessageRow | null>(null);
@@ -43,26 +44,26 @@
   let trash = $state.raw<Chosen | null>(null);
   let labeling = $state.raw<{ chosen: Chosen; count: number } | null>(null);
   let busy = $state(false);
-  /** `undo`: deshace lo que dice el aviso. */
+  /** `undo`: reverts what the notice says. */
   type Notice = { text: string; failed?: boolean; undo?: () => void };
   let notice = $state.raw<Notice | null>(null);
   let ruling = $state.raw<{ senders: string[]; search: MessageSearch | null; block: boolean } | null>(null);
   let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
 
-  /** Sin remitente elegido, los periodos y las categorías muestran los de todos (`null`). */
+  /** With no sender chosen, periods and categories show everyone's (`null`). */
   const source = $derived.by(() => {
     if (!session.focused) return session.period || session.category ? { key: null, groupBy: session.groupBy } : undefined;
     const { groupBy, keys } = session.sendersOf([session.focused]);
     return { key: keys[0]!, groupBy };
   });
   const everyone = $derived(source?.key === null);
-  /** Cambia solo cuando la lista pasa a ser otra, no al refrescarse. */
+  /** Changes only when it becomes another list, not on refresh. */
   const view = $derived(
     source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.view]),
   );
-  /** Con filtro, todo se refiere a la lista que se ve, no a los remitentes marcados. */
+  /** With a filter, everything refers to the visible list, not the selected senders. */
   const filtering = $derived(source !== undefined && filter !== null);
-  /** Aún no se ve el resultado de lo escrito: la acción caería sobre otros correos. */
+  /** The typed result is not shown yet: the action would hit other emails. */
   const settling = $derived(term.trim() !== search || (filtering && loading && rows.length === 0));
   const chosen = $derived(
     session.selected.length > 0 && !filtering ? session.selected : session.focused ? [session.focused] : [],
@@ -70,12 +71,12 @@
   const chosenCount = $derived(chosen.reduce((sum, group) => sum + group.count, 0));
   const unsubscribable = $derived(chosen.filter((group) => group.canUnsubscribe));
 
-  /** Correos a los que afectan los botones: el abierto, los marcados, lo encontrado o los remitentes. */
+  /** Emails the buttons affect: the open one, the selected, the matches or the senders'. */
   const affected = $derived(
     reading ? 1 : checked.size > 0 ? checked.size : chosen.length === 0 || settling ? 0 : filtering ? total : chosenCount,
   );
 
-  /** Para las reglas: los de los remitentes elegidos, o los de los correos elegidos. Sin el desconocido. */
+  /** For rules: the chosen senders, or those of the chosen emails. Not the unknown one. */
   const ruleSenders = $derived.by(() => {
     const keys = chosen.length > 0
       ? session.sendersOf(chosen).keys
@@ -83,11 +84,11 @@
     return [...new Set(keys.filter(Boolean))];
   });
 
-  /** Un dominio con varias direcciones, o una de ellas, no se distingue por el nombre. */
+  /** A domain with several addresses, or one of them, is not told apart by name. */
   const nameOf = (entry: SenderEntry) =>
     (entry.parent === undefined && entry.subgroups.length === 0 && entry.name) || entry.key || t("Unknown sender", "Remitente desconocido");
   const emails = (n: number) => `${formatCount(n)} ${n === 1 ? t("email", "correo") : t("emails", "correos")}`;
-  /** Lo que se ve sin elegir remitente. */
+  /** What is shown without choosing a sender. */
   const place = $derived(
     [session.period && periodTitle(session.period), session.category && categoryName(session.category)].filter(Boolean).join(" · "),
   );
@@ -97,7 +98,7 @@
     return session.focused ? nameOf(session.focused) : place;
   });
 
-  /** La hora si es de hoy. */
+  /** The time if it is from today. */
   const formatRecent = (date: number) => (date >= new Date().setHours(0, 0, 0, 0) / 1000 ? formatTime(date) : formatDate(date));
   const subject = (row: MessageRow) => row.subject || t("(no subject)", "(sin asunto)");
 
@@ -109,7 +110,7 @@
     return [...current, ...next.filter((row) => !ids.has(row.id))];
   };
 
-  /** La lista entera, también lo que aún no se ha cargado en pantalla. */
+  /** The whole list, including what is not loaded on screen yet. */
   async function everything(): Promise<MessageRow[]> {
     let all: MessageRow[] = [];
     let offset = 0;
@@ -124,7 +125,7 @@
     return all;
   }
 
-  /** Los destacados no: lo marcado uno a uno se manda aunque esté destacado. */
+  /** Not the starred ones: those selected one by one are sent even if starred. */
   async function markAll() {
     const [list, wanted] = [view, filter];
     marking = true;
@@ -147,7 +148,7 @@
     starred = 0;
   }
 
-  /** Vuelve a pedir las páginas que ya estaban cargadas. */
+  /** Requests the already loaded pages again. */
   async function reload() {
     const mine = ++latest;
     const loaded = Math.max(rows.length, PAGE);
@@ -165,14 +166,14 @@
         next = merge(next, page.messages);
         offset += page.messages.length;
         count = page.total;
-        // Los correos nuevos empujan a los demás hacia abajo.
+        // New emails push the others down.
         if (previousTotal > 0) wanted = loaded + Math.max(0, count - previousTotal);
         if (page.messages.length === 0) break;
       } while (offset < Math.min(wanted, count));
       rows = next;
       total = count;
       let present = new Set(next.map((row) => row.id));
-      // Puede haber marcados más allá de lo cargado.
+      // There may be selections beyond what is loaded.
       if (next.length < count && [...checked.keys()].some((id) => !present.has(id))) {
         present = new Set((await everything()).map((row) => row.id));
         if (mine !== latest) return;
@@ -211,7 +212,7 @@
       if (moved || wanted !== filtered) {
         shown = current;
         filtered = wanted;
-        // El filtro es de la lista en la que se escribió.
+        // The filter belongs to the list it was typed in.
         if (moved) {
           term = search = "";
           exclude = false;
@@ -246,7 +247,7 @@
     return {
       ...session.scope,
       search: reading || checked.size > 0 ? null : filter,
-      // Con un correo abierto la acción es solo sobre él.
+      // With an email open the action applies only to it.
       target: reading
         ? { type: "messages", ids: [reading.id] }
         : checked.size > 0
@@ -255,7 +256,7 @@
     };
   }
 
-  /** `work` devuelve el aviso final. Repetir cualquiera de estas acciones no tiene efectos nuevos. */
+  /** `work` returns the final notice. Repeating any of these actions has no new effect. */
   async function run(progress: string, work: () => Promise<string | Notice>, explain: (error: unknown) => string) {
     busy = true;
     notice = { text: progress };
@@ -287,7 +288,7 @@
     );
   }
 
-  /** Por identificador y sin los límites de la vista, que ya no los incluye. */
+  /** By id and without the view's limits, which no longer include them. */
   async function unarchive(ids: number[]) {
     busy = true;
     notice = { text: t("Undoing…", "Deshaciendo…") };
@@ -308,7 +309,7 @@
     ruling = null;
     if (!done) return;
     notice = { text: done };
-    // Lo bloqueado se va de la lista: las marcas ya no sirven.
+    // Blocked mail leaves the list: selections are useless now.
     if (blocked) {
       if (!filtering) session.selected = [];
       unmark();
@@ -338,7 +339,7 @@
       seen ? t("Marking as opened…", "Marcando como abiertos…") : t("Marking as not opened…", "Marcando como no abiertos…"),
       async () => {
         const count = await session.backend.setSeen(chosen, seen);
-        // Un correo a la vista no puede quedar como no abierto.
+        // An email on screen cannot stay not opened.
         if (open && reading === open) await closeReader();
         const one = count === 1;
         return seen
@@ -391,7 +392,7 @@
 {#if chosen.length === 0 && !source}
   <div class="empty muted">
     {@render status()}
-    <Icon name="mail" size={40} />
+    <span class="mark"><Logo kind="symbol" variant="mono" decorative width={72} /></span>
     <p>{t("Choose a sender to see their emails, or select several to act on all of them at once.", "Elige un remitente para ver sus correos, o marca varios para actuar sobre todos a la vez.")}</p>
   </div>
 {:else}
@@ -470,7 +471,7 @@
     </header>
 
     <div class="body">
-      <!-- La lista sigue montada bajo el lector para no perder la posición. -->
+      <!-- The list stays mounted under the reader to keep the position. -->
       <div class="scroller" bind:this={scroller} {onscroll} inert={reading !== null}>
         {#if !source}
           <p class="state muted">{t("Click a sender to see their emails.", "Pulsa un remitente para ver sus correos.")}</p>
@@ -556,6 +557,7 @@
 <style>
   .panel { container-type: inline-size; display: flex; flex-direction: column; height: 100%; }
   .empty { text-wrap: balance; display: grid; place-content: center; justify-items: center; height: 100%; padding: 24px; text-align: center; }
+  .mark { opacity: 0.3; }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
   .find { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
   .find .search { flex: 1 1 200px; }
@@ -563,12 +565,12 @@
   header p { margin: 0; }
   .all { margin-top: 4px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  /* Con el panel estrecho, más juntos para que no pasen de dos filas. */
+  /* In a narrow panel, pack them so they stay within two rows. */
   @container (max-width: 560px) {
     .actions { gap: 6px; }
     .actions button { padding-inline: 8px; gap: 4px; }
     .actions button[aria-label] { padding-inline: 0; width: 32px; }
-    /* «Mandar lo encontrado…» es largo: estos se quedan en su icono, sin perder el nombre. */
+    /* "Move matches…" is long: these keep only their icon, without losing the name. */
     .filtering .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
   .notice { display: flex; flex: 1 0 100%; align-items: center; justify-content: space-between; gap: 8px; }
@@ -580,13 +582,13 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 4px; padding-left: 12px; min-height: var(--row); background: var(--surface); border-bottom: 1px solid var(--border); }
   li.read { background: var(--read); color: var(--muted); }
-  li.selected { background: var(--selected); }
+  li.selected { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
   .dot.new { background: var(--accent); }
   li button { display: flex; flex: 1; min-width: 0; gap: 8px; align-items: center; min-height: var(--row); background: none; border: 0; text-align: left; }
   .from { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .subject { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .unread { font-weight: 600; }
+  .unread { font-weight: 700; }
   .date { white-space: nowrap; }
   .state { margin: 0; padding: 12px; }
 </style>

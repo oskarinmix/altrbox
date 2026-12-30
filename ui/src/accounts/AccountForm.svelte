@@ -5,7 +5,7 @@
   import { t } from "../lib/locale.svelte";
 
   interface Props {
-    /** Con cuenta, reconecta; sin ella, añade una nueva. */
+    /** With an account it reconnects; without one it adds a new one. */
     account?: Account;
     busy?: boolean;
     ondone?: () => void;

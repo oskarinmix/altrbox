@@ -1,4 +1,4 @@
-<!-- Solo para pruebas: da la sesión por contexto. -->
+<!-- Tests only: provides the session through context. -->
 <script lang="ts">
   import type { Component } from "svelte";
   import { provideSession, type Session } from "../lib/session.svelte";

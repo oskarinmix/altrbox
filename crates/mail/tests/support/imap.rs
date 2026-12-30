@@ -185,7 +185,7 @@ async fn fetch_headers_reads_everything() {
         "Authentication-Results: mx.google.com; dkim=pass\r\n\r\n",
     );
     let mut reply = String::new();
-    // Gmail manda las etiquetas del sistema entre comillas y con la barra doble.
+    // Gmail sends system labels quoted and with a double backslash.
     for (uid, labels) in
         [(1, r#""\\Inbox" "\\Sent" "Mis \"cosas\"""#), (2, r#""\\Sent" Inbox"#), (3, r"\Draft")]
     {
@@ -309,7 +309,7 @@ async fn labels_are_listed_created_and_added_without_system_names() {
     assert_eq!(mail.create_label("Otra").await.unwrap_err().code, ErrorCode::InvalidInput);
     mail.add_label(&[9, 2, 1], "Mi \"banco\"").await.unwrap();
     mail.add_label(&[], "Zelle").await.unwrap();
-    // Ninguna orden llega a Gmail con un nombre de sistema.
+    // No command reaches Gmail with a system name.
     for bad in ["\\Trash", "\\Deleted", "Trash", "[Gmail]/Trash"] {
         assert_eq!(mail.create_label(bad).await.unwrap_err().code, ErrorCode::InvalidInput);
         assert_eq!(mail.add_label(&[1], bad).await.unwrap_err().code, ErrorCode::InvalidInput);

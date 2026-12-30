@@ -1,4 +1,4 @@
-//! Interpretación del correo y limpieza de su HTML.
+//! Email parsing and HTML sanitizing.
 
 mod css;
 mod html;
@@ -14,7 +14,7 @@ use crate::html::{InlineImage, apply_fetched_images, rewrite_html, sanitize_html
 use crate::names::{mime_of, sanitize_attachment_name};
 use crate::text::plain_text_to_html;
 
-/// Convierte un correo crudo en HTML seguro para el lector.
+/// Turns a raw email into safe HTML for the reader.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct HtmlRenderer;
 

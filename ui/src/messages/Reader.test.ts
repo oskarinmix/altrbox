@@ -8,7 +8,7 @@ import Reader from "./Reader.svelte";
 
 const parse = (html: string) => new DOMParser().parseFromString(mailDocument(html), "text/html");
 
-test("el documento lleva la CSP antes que cualquier contenido del correo", () => {
+test("the document carries the CSP before any email content", () => {
   const doc = parse(`<style>p { color: red }</style><p>Hola</p>`);
   const first = doc.head.firstElementChild!;
   expect(first.getAttribute("http-equiv")).toBe("Content-Security-Policy");
@@ -18,7 +18,7 @@ test("el documento lleva la CSP antes que cualquier contenido del correo", () =>
   expect(doc.body.textContent).toContain("Hola");
 });
 
-test("ningún enlace puede navegar aunque fallen los manejadores", () => {
+test("no link can navigate even if the handlers fail", () => {
   const doc = parse(
     `<meta http-equiv="refresh" content="0;url=https://malo.example"><base href="https://malo.example">
      <form action="https://malo.example"><button>x</button></form>
@@ -30,7 +30,7 @@ test("ningún enlace puede navegar aunque fallen los manejadores", () => {
   expect(doc.querySelectorAll("[href], [target], [action], base, form, meta[http-equiv=refresh]")).toHaveLength(0);
   expect([...doc.querySelectorAll("*")].some((e) => e.hasAttribute("xlink:href"))).toBe(false);
   const links = doc.querySelectorAll("[data-href]");
-  expect(links).toHaveLength(3); // el área, el primer enlace y el del SVG
+  expect(links).toHaveLength(3); // the area, the first link and the SVG one
   const link = doc.querySelector("a[data-href]")!;
   expect(link.getAttribute("data-href")).toBe("https://xn--bnco-5na.example/a");
   expect(link.getAttribute("title")).toBe("https://xn--bnco-5na.example/a");
@@ -47,7 +47,7 @@ function setup(backend = createMockBackend()) {
 
 const frame = () => screen.getByTitle<HTMLIFrameElement>("Contenido del correo");
 
-test("solo puede ejecutarse nuestro guion, y sin acceso a la app", async () => {
+test("only our script can run, and without access to the app", async () => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(BRIDGE));
   expect(BRIDGE_HASH).toBe(`sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`);
   expect(config.app.security.csp).toContain(`script-src 'self' '${BRIDGE_HASH}';`);
@@ -55,14 +55,14 @@ test("solo puede ejecutarse nuestro guion, y sin acceso a la app", async () => {
   expect([...doc.scripts].map((script) => script.textContent)).toEqual([BRIDGE]);
   setup();
   await waitFor(() => expect(frame()).toHaveAttribute("srcdoc"));
-  // Con `allow-same-origin` el correo compartiría origen con la app.
+  // With `allow-same-origin` the email would share origin with the app.
   expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
 });
 
-test("el guion avisa de los enlaces y evita que naveguen", async () => {
+test("the script reports links and stops them from navigating", async () => {
   const sent: unknown[] = [];
   const stop = new AbortController();
-  // Se ejecuta sobre este documento, con un `parent` que apunta lo enviado.
+  // It runs on this document, with a `parent` that records what is sent.
   const listen = (name: string, run: (event: Event) => void) => addEventListener(name, run, stop);
   new Function("parent", "addEventListener", BRIDGE)({ postMessage: (data: unknown) => sent.push(data) }, listen);
   document.body.innerHTML = `<a data-href="https://a.example/" tabindex="0"><b>a</b></a><p>texto</p>`;
@@ -83,7 +83,7 @@ test("el guion avisa de los enlaces y evita que naveguen", async () => {
   ]);
 });
 
-test("los enlaces se abren fuera y enseñan su destino real", async () => {
+test("links open outside and show their real destination", async () => {
   const { backend, onback } = setup();
   await waitFor(() => expect(frame()).toHaveAttribute("srcdoc"));
   const url = "https://tienda.example/oferta";
@@ -93,7 +93,7 @@ test("los enlaces se abren fuera y enseñan su destino real", async () => {
   expect(screen.getByRole("status")).toHaveTextContent(url);
   await send({ mail: "hide", url });
   expect(screen.getByRole("status")).toHaveTextContent("");
-  // Ni otra ventana ni un aviso mal formado abren nada.
+  // Neither another window nor a malformed notice opens anything.
   await send({ mail: "open", url: "https://malo.example" }, window);
   await send({ mail: "open", url: { toString: () => url } });
   await send(null);
@@ -104,7 +104,7 @@ test("los enlaces se abren fuera y enseñan su destino real", async () => {
   expect(onback).toHaveBeenCalledOnce();
 });
 
-test("cargar imágenes solo si hay, y adjuntos sin descarga", async () => {
+test("load images only if there are any, and attachments without download", async () => {
   const { backend, user } = setup();
   await user.click(await screen.findByRole("button", { name: "Cargar imágenes" }));
   await waitFor(() => expect(frame().getAttribute("srcdoc")).toContain("Con imágenes"));
@@ -115,7 +115,7 @@ test("cargar imágenes solo si hay, y adjuntos sin descarga", async () => {
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
-test("sin imágenes remotas no hay botón", async () => {
+test("without remote images there is no button", async () => {
   const backend = createMockBackend();
   const real = backend.openMessage;
   backend.openMessage = async (id) => {
@@ -128,7 +128,7 @@ test("sin imágenes remotas no hay botón", async () => {
   expect(screen.queryByRole("button", { name: "Cargar imágenes" })).not.toBeInTheDocument();
 });
 
-test("muestra el error, deja reintentar y vuelve con el botón o Escape", async () => {
+test("shows the error, allows retrying and goes back with the button or Escape", async () => {
   const backend = createMockBackend();
   backend.failNext("openMessage", "network");
   const { user, onback } = setup(backend);

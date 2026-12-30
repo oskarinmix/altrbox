@@ -11,7 +11,7 @@
   import SendersPanel from "./senders/SendersPanel.svelte";
 
   let { backend }: { backend: Backend } = $props();
-  // El backend no cambia durante la vida de la app.
+  // The backend does not change during the app's life.
   // svelte-ignore state_referenced_locally
   const session = provideSession(new Session(backend));
   let ready = $state(false);
@@ -23,7 +23,7 @@
       (unlisten) => {
         stop = unlisten;
         ready = true;
-        // La del arranque pudo empezar antes de poder escucharla: esto repite su aviso.
+        // The startup sync may have begun before we could listen: this repeats its event.
         backend.syncNow().catch(() => {});
       },
       (error) => { failure = errorText(error); },
@@ -58,6 +58,8 @@
     grid-template: auto minmax(0, 1fr) auto / minmax(420px, 1fr) minmax(380px, 1fr);
   }
   header, footer { grid-column: 1 / -1; }
+  /* The top bar is always Ink: `dark` makes every light-dark() inside resolve to the dark value. */
+  header { color-scheme: dark; background: var(--bg); color: var(--text); }
   section { min-width: 0; min-height: 0; overflow: hidden; border-top: 1px solid var(--border); }
   section + section { border-left: 1px solid var(--border); }
 </style>

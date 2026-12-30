@@ -6,7 +6,7 @@
   import { t } from "../lib/locale.svelte";
   import { mailDocument } from "./mailDocument";
 
-  // Se crea uno por correo (`{#key}`): una respuesta atrasada no alcanza a otro.
+  // One is created per email (`{#key}`): a late response cannot reach another.
   let { backend, message, onback }: { backend: Backend; message: MessageRow; onback: () => void } = $props();
 
   let content = $state.raw<OpenedMessage["content"] | null>(null);
@@ -51,7 +51,7 @@
     }
   }
 
-  /** Avisos del guion de `mailDocument`. Solo cuentan los de este marco. */
+  /** Notices from the `mailDocument` script. Only those from this frame count. */
   function onmessage(event: MessageEvent) {
     if (!frame || event.source !== frame.contentWindow) return;
     const { mail, url } = (event.data ?? {}) as { mail?: unknown; url?: unknown };
@@ -113,7 +113,7 @@
   h3 { margin: 8px 0 0; font-size: 16px; overflow-wrap: anywhere; }
   header p { margin: 4px 0; overflow-wrap: anywhere; }
   .note { display: flex; align-items: center; gap: 6px; }
-  /* Los correos suponen fondo blanco. */
+  /* Emails assume a white background. */
   iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; color-scheme: light; }
   .state { flex: 1; padding: 12px; margin: 0; }
   .destination { margin: 0; padding: 2px 12px; min-height: 1.6em; overflow-wrap: anywhere; font-size: 12px; }

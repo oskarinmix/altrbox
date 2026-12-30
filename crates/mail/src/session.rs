@@ -35,7 +35,7 @@ fn uid_set(uids: &[u32]) -> Result<String> {
     uids.sort_unstable();
     uids.dedup();
     if uids.first() == Some(&0) {
-        return Err(AltrboxError::new(ErrorCode::InvalidInput, "El UID debe ser positivo"));
+        return Err(AltrboxError::new(ErrorCode::InvalidInput, "The UID must be positive"));
     }
     let mut ranges = Vec::new();
     let mut rest = uids.as_slice();
@@ -50,17 +50,17 @@ fn uid_set(uids: &[u32]) -> Result<String> {
 }
 
 fn invalid_label() -> AltrboxError {
-    AltrboxError::new(ErrorCode::InvalidInput, "Gmail no admite ese nombre de etiqueta")
+    AltrboxError::new(ErrorCode::InvalidInput, "Gmail does not allow that label name")
 }
 
-/// Última barrera: aquí nunca llega una etiqueta de sistema, que podría mover el correo.
+/// Last barrier: a system label, which could move the email, never gets past here.
 fn label_name(name: &str) -> Result<String> {
     clean_label(name).ok_or_else(invalid_label)
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T> {
-    // Los lectores de LIST, SEARCH y FETCH de async-imap 0.12 omiten
-    // el estado etiquetado. Un fallo no debe parecer un buzón vacío.
+    // async-imap 0.12's LIST, SEARCH and FETCH readers skip
+    // the tagged status. A failure must not look like an empty mailbox.
     async fn read_command(
         &mut self,
         request: &str,
@@ -70,7 +70,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T>
         self.try_command(request, duration, receive).await?.map_or(Ok(()), Err)
     }
 
-    /// `Some`: Gmail respondió que no. Un corte o una respuesta ilegible son `Err`.
+    /// `Some`: Gmail said no. A dropped connection or an unreadable response is `Err`.
     async fn try_command(
         &mut self,
         request: &str,
@@ -135,7 +135,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             if let Response::MailboxData(MailboxDatum::List(folder)) = reply
                 && !folder.name_attributes.contains(&NameAttribute::NoSelect)
             {
-                // SELECT espera el nombre con la misma codificación.
+                // SELECT expects the name in the same encoding.
                 if folder.name_attributes.contains(&NameAttribute::All) {
                     all_mail = Some(folder.name.to_string());
                 }
@@ -150,11 +150,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             all_mail: all_mail.ok_or_else(|| {
                 AltrboxError::new(
                     ErrorCode::AllMailHidden,
-                    "Activa Mostrar en IMAP para Todos en Etiquetas de Gmail",
+                    "Turn on Show in IMAP for All Mail in Gmail's Labels settings",
                 )
             })?,
             trash: trash.ok_or_else(|| {
-                AltrboxError::new(ErrorCode::Unsupported, "Gmail no muestra la Papelera por IMAP")
+                AltrboxError::new(ErrorCode::Unsupported, "Gmail does not show the Trash over IMAP")
             })?,
         })
     }
@@ -201,7 +201,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
         if first > last {
             return Ok(found);
         }
-        // Gmail no las da como etiquetas. Si hubiera dos, gana la menos prescindible.
+        // Gmail does not report these as labels. With two, the least disposable one wins.
         for category in
             [Category::Updates, Category::Forums, Category::Social, Category::Promotions]
         {
@@ -221,7 +221,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
                 Some(error) if error.code == ErrorCode::Network => {
                     return Err(AltrboxError::new(
                         ErrorCode::Unsupported,
-                        "Gmail no admite buscar por categoría",
+                        "Gmail does not support searching by category",
                     ));
                 }
                 Some(error) => return Err(error),
@@ -237,7 +237,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             .into_iter()
             .next()
             .ok_or_else(|| {
-                AltrboxError::new(ErrorCode::NotFound, "El correo ya no está disponible")
+                AltrboxError::new(ErrorCode::NotFound, "The email is no longer available")
             })
     }
 
@@ -271,7 +271,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             return Ok(());
         }
         if !self.supports_move {
-            return Err(AltrboxError::new(ErrorCode::Unsupported, "Gmail no admite UID MOVE"));
+            return Err(AltrboxError::new(
+                ErrorCode::Unsupported,
+                "Gmail does not support UID MOVE",
+            ));
         }
         command(COMMAND, self.inner.uid_mv(set, trash)).await
     }
@@ -281,7 +284,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
         self.read_command(r#"LIST "" "*""#, COMMAND, |reply| {
             if let Response::MailboxData(MailboxDatum::List(folder)) = reply
                 && !folder.name_attributes.contains(&NameAttribute::NoSelect)
-                // `imap-proto` deja las barras que protegen las comillas.
+                // `imap-proto` keeps the backslashes that escape the quotes.
                 && let Some(name) = utf7::decode(&folder.name.replace("\\\"", "\""))
                 && clean_label(&name).as_ref() == Some(&name)
             {

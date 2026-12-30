@@ -10,7 +10,7 @@ pub(super) struct Changes<'a> {
 }
 
 impl Engine {
-    /// Etiquetas del usuario en esas cuentas. Si alguna cuenta falla, las de las demás.
+    /// User labels in those accounts. If one account fails, those of the others.
     pub async fn list_labels(&self, account_ids: Option<Vec<AccountId>>) -> Result<Vec<String>> {
         let mut workers = tokio::task::JoinSet::new();
         for account in self.list_accounts().await? {
@@ -23,7 +23,7 @@ impl Engine {
                 });
             }
         }
-        // Gmail no distingue mayúsculas entre etiquetas.
+        // Gmail does not distinguish case between labels.
         let mut names = BTreeMap::new();
         let mut answered = false;
         let mut failure = None;
@@ -36,7 +36,7 @@ impl Engine {
                     }
                 }
                 Ok(Err(err)) => failure = Some(err),
-                Err(_) => failure = Some(error(ErrorCode::Internal, "Falló la lista de etiquetas")),
+                Err(_) => failure = Some(error(ErrorCode::Internal, "Listing labels failed")),
             }
         }
         match failure {
@@ -45,11 +45,11 @@ impl Engine {
         }
     }
 
-    /// Añade la etiqueta en Gmail, creándola si no existe. Repetirlo no duplica nada.
-    /// Devuelve cuántos correos se etiquetaron.
+    /// Adds the label in Gmail, creating it if missing. Repeating it duplicates nothing.
+    /// Returns how many messages were labeled.
     pub async fn add_label(&self, selection: MessageSelection, label: &str) -> Result<u32> {
         let name = label::clean_label(label)
-            .ok_or_else(|| error(ErrorCode::InvalidInput, "Ese nombre de etiqueta no vale"))?;
+            .ok_or_else(|| error(ErrorCode::InvalidInput, "That label name is not valid"))?;
         Ok(
             self.change(selection, Changes { label: Some(&name), ..Changes::default() })
                 .await?
@@ -57,12 +57,12 @@ impl Engine {
         )
     }
 
-    /// Marca en Gmail como leídos o no leídos, estuvieran como estuvieran.
-    /// Devuelve cuántos correos se marcaron.
+    /// Marks as read or unread in Gmail, whatever their previous state.
+    /// Returns how many messages were marked.
     pub async fn set_seen(&self, selection: MessageSelection, seen: bool) -> Result<u32> {
         let result =
             self.change(selection, Changes { seen: Some(seen), ..Changes::default() }).await;
-        // También si falla: puede haberse quedado a medias.
+        // Also on failure: it may have been left halfway.
         self.emit(EngineEvent::SendersChanged);
         Ok(result?.len() as u32)
     }
@@ -130,7 +130,7 @@ impl Engine {
         let mut changed = Vec::new();
         for chunk in rows.chunks(self.inner.config.move_chunk) {
             if self.stopped() {
-                return Err(error(ErrorCode::Network, "La app se está cerrando"));
+                return Err(error(ErrorCode::Network, "The app is closing"));
             }
             let uids: Vec<_> = chunk.iter().map(|row| row.uid).collect();
             if let Some(name) = &label {

@@ -9,7 +9,7 @@ import { hold, stubDialog } from "./testing";
 
 beforeAll(stubDialog);
 
-// SHOP tiene pedidos entre sus asuntos; NEWS no.
+// SHOP has orders among its subjects; NEWS does not.
 const SHOP = "ofertas@tienda.example";
 const NEWS = "news@tienda.example";
 
@@ -20,7 +20,7 @@ function setup(
 ) {
   const onclose = vi.fn();
   const ondone = vi.fn();
-  // `props`: la propiedad `target` chocaría con la opción de montaje del mismo nombre.
+  // `props`: the `target` property would clash with the mount option of the same name.
   render(TrashDialog, {
     props: {
       backend, accounts: sampleAccounts(), accountIds: null, inboxOnly: false, category: null, since: null, search: null,
@@ -37,7 +37,7 @@ const calls = (backend: ReturnType<typeof createMockBackend>, method: string) =>
 const lastSelection = (backend: ReturnType<typeof createMockBackend>) =>
   calls(backend, "previewTrash").at(-1)!.args[0] as TrashSelection;
 
-test("muestra total, tamaño, desglose y excluidos; los destacados no van marcados", async () => {
+test("shows total, size, breakdown and excluded ones; starred ones are not checked", async () => {
   const { backend } = setup();
   await screen.findByText(/Total: 77 correos/);
   expect(screen.getByText(/MB/)).toBeInTheDocument();
@@ -50,7 +50,7 @@ test("muestra total, tamaño, desglose y excluidos; los destacados no van marcad
   expect(lastSelection(backend).target).toMatchObject({ scope: { type: "all" }, includeFlagged: false });
 });
 
-test("cada cambio pide una vista previa nueva", async () => {
+test("every change requests a new preview", async () => {
   const { backend, user } = setup();
   await screen.findByText(/Total: 77 correos/);
   await user.click(screen.getByRole("checkbox", { name: "Incluir destacados" }));
@@ -61,7 +61,7 @@ test("cada cambio pide una vista previa nueva", async () => {
   await user.type(count, "100");
   await screen.findByText(/Total: 13 correos/);
   await user.click(screen.getByRole("radio", { name: /Anteriores a/ }));
-  // Sin fecha no hay vista previa que confirmar.
+  // Without a date there is no preview to confirm.
   expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
   expect(confirmButton()).toBeDisabled();
   await user.type(screen.getByLabelText("Fecha límite"), "2001-02-03");
@@ -72,7 +72,7 @@ test("cada cambio pide una vista previa nueva", async () => {
   expect(confirmButton()).toBeDisabled();
 });
 
-test("solo se confirma la última vista previa, aunque las respuestas lleguen desordenadas", async () => {
+test("only the latest preview is confirmed, even if responses arrive out of order", async () => {
   const backend = createMockBackend();
   const pending = hold(backend, "previewTrash");
   const { user, ondone } = setup([SHOP], backend);
@@ -92,7 +92,7 @@ test("solo se confirma la última vista previa, aunque las respuestas lleguen de
   expect(operation.total).toBe(120);
 });
 
-test("mientras llega la nueva vista previa no se puede confirmar la anterior", async () => {
+test("while the new preview is on its way the previous one cannot be confirmed", async () => {
   const backend = createMockBackend();
   const pending = hold(backend, "previewTrash");
   const { user } = setup([NEWS], backend);
@@ -104,7 +104,7 @@ test("mientras llega la nueva vista previa no se puede confirmar la anterior", a
   expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
 });
 
-test("sin marcar la casilla se mandan todos menos los recibos", async () => {
+test("without checking the box, everything but the receipts is sent", async () => {
   const { backend, user, ondone } = setup();
   const accept = await screen.findByRole("checkbox", { name: /recibos, pedidos o códigos/ });
   expect(accept).not.toBeChecked();
@@ -120,7 +120,7 @@ test("sin marcar la casilla se mandan todos menos los recibos", async () => {
   expect((await backend.listOperations())[0]!.total).toBe(total - transactional);
 });
 
-test("si todos parecen recibos hay que marcar la casilla", async () => {
+test("if they all look like receipts the box must be checked", async () => {
   const backend = createMockBackend();
   const { messages } = await backend.listMessages({
     accountIds: null, groupBy: "address", key: SHOP, inboxOnly: false, category: null, since: null, search: null, offset: 0, limit: 200,
@@ -135,7 +135,7 @@ test("si todos parecen recibos hay que marcar la casilla", async () => {
   expect(calls(backend, "confirmTrash")[0]!.args[1]).toBe(true);
 });
 
-test("preview_expired pide otra vista previa sin cerrar", async () => {
+test("preview_expired requests another preview without closing", async () => {
   const { backend, user, ondone, onclose } = setup([NEWS]);
   await ready();
   backend.failNext("confirmTrash", "preview_expired");
@@ -149,7 +149,7 @@ test("preview_expired pide otra vista previa sin cerrar", async () => {
   await waitFor(() => expect(ondone).toHaveBeenCalled());
 });
 
-test("si falla la vista previa se puede reintentar", async () => {
+test("if the preview fails it can be retried", async () => {
   const backend = createMockBackend();
   backend.failNext("previewTrash", "network");
   const { user } = setup([SHOP], backend);
@@ -157,7 +157,7 @@ test("si falla la vista previa se puede reintentar", async () => {
   await screen.findByText(/Total: 77/);
 });
 
-test("Escape y Cancelar cierran sin confirmar; el foco empieza en Cancelar", async () => {
+test("Escape and Cancel close without confirming; focus starts on Cancel", async () => {
   const { backend, user, onclose } = setup([NEWS]);
   await ready();
   expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();

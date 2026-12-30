@@ -4,7 +4,7 @@ use super::{changes::Changes, *};
 use altrbox_core::rules::{clean_rule, rule_filter};
 
 fn validated(draft: &RuleDraft) -> Result<RuleDraft> {
-    clean_rule(draft).ok_or_else(|| error(ErrorCode::InvalidInput, "La regla no es válida"))
+    clean_rule(draft).ok_or_else(|| error(ErrorCode::InvalidInput, "The rule is not valid"))
 }
 
 fn matching(
@@ -98,7 +98,7 @@ impl Engine {
             .await?
             .into_iter()
             .find(|rule| rule.id == id)
-            .ok_or_else(|| error(ErrorCode::NotFound, "No existe la regla"))?;
+            .ok_or_else(|| error(ErrorCode::NotFound, "The rule does not exist"))?;
         let draft = validated(&rule.draft)?;
         if let RuleAction::Trash { keep_transactional } = draft.action {
             return self
@@ -181,7 +181,7 @@ impl Engine {
                     Err(err)
                         if matches!(err.code, ErrorCode::InvalidInput | ErrorCode::Unsupported) =>
                     {
-                        tracing::warn!(code = ?err.code, "Gmail rechazó una acción de organización");
+                        tracing::warn!(code = ?err.code, "Gmail rejected an organize action");
                     }
                     Err(err) => return Err(err),
                 }
@@ -189,7 +189,7 @@ impl Engine {
         }
         self.queue_rule_trash(move |store| {
             let mut trash = BTreeSet::new();
-            // Se vuelven a leer: el usuario pudo quitar una mientras se organizaba.
+            // Read again: the user may have removed one while organizing.
             for rule in store.list_rules()?.into_iter().filter(|rule| rule.draft.enabled) {
                 if let RuleAction::Trash { keep_transactional } = rule.draft.action {
                     let filter = rule_filter(&rule.draft);
@@ -238,7 +238,7 @@ impl Engine {
                 if !examined.is_empty()
                     && let Err(err) = store.finish_rules(&examined, &applied)
                 {
-                    // El contrato del almacén ofrece dos escrituras separadas.
+                    // The store contract offers two separate writes.
                     if let Some(operation) = operation {
                         store.transition_operation(
                             operation.id,

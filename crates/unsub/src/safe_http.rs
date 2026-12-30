@@ -58,11 +58,11 @@ impl SafeHttp {
         tokio::net::lookup_host((host, 443))
             .await
             .map(|addresses| addresses.collect())
-            .map_err(|_| AltrboxError::new(ErrorCode::Network, "Falló la resolución del destino"))
+            .map_err(|_| AltrboxError::new(ErrorCode::Network, "Could not resolve the destination"))
     }
 
     fn pinned_client(&self, host: &str, addresses: &[SocketAddr]) -> Result<Client> {
-        // Conserva el nombre para TLS y usa exclusivamente las direcciones resueltas.
+        // Keeps the name for TLS and uses only the resolved addresses.
         let builder = client_builder().resolve_to_addrs(host, addresses);
         #[cfg(test)]
         if self.test.as_ref().is_some_and(|test| addresses == [test.address]) {
@@ -147,7 +147,7 @@ fn client_builder() -> ClientBuilder {
 fn build_client(builder: ClientBuilder) -> Result<Client> {
     builder
         .build()
-        .map_err(|_| AltrboxError::new(ErrorCode::Internal, "No se pudo crear el cliente web"))
+        .map_err(|_| AltrboxError::new(ErrorCode::Internal, "Could not create the web client"))
 }
 
 async fn within_timeout<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
@@ -180,11 +180,11 @@ fn redirect_target(base: &Url, location: &str) -> Result<Url> {
 }
 
 fn blocked() -> AltrboxError {
-    AltrboxError::new(ErrorCode::BlockedUrl, "Destino web bloqueado")
+    AltrboxError::new(ErrorCode::BlockedUrl, "Blocked web destination")
 }
 
 fn network_error() -> AltrboxError {
-    AltrboxError::new(ErrorCode::Network, "Falló la petición web")
+    AltrboxError::new(ErrorCode::Network, "Web request failed")
 }
 
 fn check_success(status: StatusCode) -> Result<()> {
@@ -193,7 +193,7 @@ fn check_success(status: StatusCode) -> Result<()> {
     } else if status.is_redirection() {
         Err(blocked())
     } else if status == StatusCode::TOO_MANY_REQUESTS {
-        Err(AltrboxError::new(ErrorCode::RateLimited, "El servidor limitó las peticiones web"))
+        Err(AltrboxError::new(ErrorCode::RateLimited, "The server rate-limited the web requests"))
     } else {
         Err(network_error())
     }
@@ -217,13 +217,16 @@ async fn read_image(raw: &str, mut response: Response) -> Result<FetchedImage> {
         || subtype == "svg"
         || subtype == "svg+xml"
     {
-        return Err(AltrboxError::new(ErrorCode::InvalidInput, "Tipo de imagen no admitido"));
+        return Err(AltrboxError::new(ErrorCode::InvalidInput, "Unsupported image type"));
     }
 
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| network_error())? {
         if chunk.len() > MAX_IMAGE_BYTES - bytes.len() {
-            return Err(AltrboxError::new(ErrorCode::InvalidInput, "La imagen supera 5 MB"));
+            return Err(AltrboxError::new(
+                ErrorCode::InvalidInput,
+                "The image is larger than 5 MB",
+            ));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -254,7 +257,7 @@ pub(crate) fn public_ip(ip: IpAddr) -> bool {
                 )
         }
         IpAddr::V6(ip) => {
-            // Solo el bloque unicast global, excluidas las asignaciones especiales.
+            // Only the global unicast block, excluding special assignments.
             let [first, second, ..] = ip.segments();
             (0x2000..=0x3fff).contains(&first)
                 && !matches!(

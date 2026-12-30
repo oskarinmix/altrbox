@@ -29,14 +29,14 @@ const boxes = () => within(screen.getByRole("list", { name: "Correos del remiten
 const lists = (backend: ReturnType<typeof createMockBackend>) =>
   backend.calls.filter((c) => c.method === "listMessages").map((c) => c.args[0] as MessageQuery);
 
-test("sin nada elegido explica qué hacer", async () => {
+test("with nothing chosen, explains what to do", async () => {
   const { backend } = await setup(null);
   expect(screen.getByText(/Elige un remitente/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /papelera/ })).not.toBeInTheDocument();
   expect(lists(backend)).toHaveLength(0);
 });
 
-test("lista por páginas de 100 los correos del remitente enfocado", async () => {
+test("lists the focused sender's emails in pages of 100", async () => {
   const { backend, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   expect(screen.getByRole("heading")).toHaveTextContent("Tienda Ejemplo");
@@ -50,7 +50,7 @@ test("lista por páginas de 100 los correos del remitente enfocado", async () =>
   expect(screen.getAllByTitle(/Parece un recibo/).length).toBeGreaterThan(0);
 });
 
-test("varios remitentes marcados: resumen y papelera de remitentes", async () => {
+test("several senders selected: summary and trash by sender", async () => {
   const { backend, session, group, user } = await setup(PEOPLE);
   session.selected = [group(NEWS), group(PEOPLE)];
   await screen.findByText("2 remitentes · 39 correos");
@@ -60,7 +60,7 @@ test("varios remitentes marcados: resumen y papelera de remitentes", async () =>
   expect(selection.target).toMatchObject({ type: "senders", keys: [NEWS, PEOPLE] });
 });
 
-test("con correos marcados la acción los manda solo a ellos y después limpia la selección", async () => {
+test("with emails selected the action sends only those, then clears the selection", async () => {
   const { backend, session, group, user } = await setup(NEWS);
   session.selected = [group(NEWS)];
   await waitFor(() => expect(rows()).toHaveLength(30));
@@ -79,7 +79,7 @@ test("con correos marcados la acción los manda solo a ellos y después limpia l
   expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
 });
 
-test("al cambiar la revisión recarga y conserva las casillas de los que siguen", async () => {
+test("on a new revision reloads and keeps the checks of those still there", async () => {
   const { backend, session, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   await user.click(screen.getByRole("button", { name: "Cargar más" }));
@@ -87,7 +87,7 @@ test("al cambiar la revisión recarga y conserva las casillas de los que siguen"
   const list = await backend.listMessages({ ...lists(backend)[0]!, limit: 200 });
   await user.click(boxes()[1]!);
   await user.click(boxes()[110]!);
-  // Otra vía borra el segundo correo marcado.
+  // Something else removes the second selected email.
   const preview = await backend.previewTrash({
     accountIds: null, inboxOnly: false, category: null, since: null, search: null, target: { type: "messages", ids: [list.messages[1]!.id] },
   });
@@ -98,7 +98,7 @@ test("al cambiar la revisión recarga y conserva las casillas de los que siguen"
   expect(boxes()[109]).toBeChecked();
 });
 
-test("una respuesta atrasada de otro remitente no se muestra", async () => {
+test("a late response for another sender is not shown", async () => {
   const backend = createMockBackend();
   const pending = hold(backend, "listMessages");
   const { session, group } = await setup(SHOP, backend);
@@ -112,7 +112,7 @@ test("una respuesta atrasada de otro remitente no se muestra", async () => {
   expect(screen.queryByText("Rebajas de invierno")).not.toBeInTheDocument();
 });
 
-test("un error de la lista ofrece reintentar", async () => {
+test("a list error offers a retry", async () => {
   const backend = createMockBackend();
   backend.failNext("listMessages", "network");
   const { user } = await setup(SHOP, backend);
@@ -120,7 +120,7 @@ test("un error de la lista ofrece reintentar", async () => {
   await waitFor(() => expect(rows()).toHaveLength(100));
 });
 
-test("volver del lector conserva la lista, la posición y el foco", async () => {
+test("going back from the reader keeps list, position and focus", async () => {
   const { user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   const list = screen.getByRole("list", { name: "Correos del remitente" });
@@ -136,7 +136,7 @@ test("volver del lector conserva la lista, la posición y el foco", async () => 
   await waitFor(() => expect(row).toHaveFocus());
 });
 
-test("cambiar rápido de correo nunca muestra el anterior", async () => {
+test("switching emails fast never shows the previous one", async () => {
   const backend = createMockBackend();
   const pending = hold(backend, "openMessage");
   const { user } = await setup(SHOP, backend);
@@ -151,7 +151,7 @@ test("cambiar rápido de correo nunca muestra el anterior", async () => {
   expect(frame.getAttribute("srcdoc")).not.toContain("Rebajas de invierno");
 });
 
-test("darse de baja solo si alguno lo permite, y luego papelera de los mismos", async () => {
+test("unsubscribe only if some allow it, then trash the same ones", async () => {
   const { backend, session, group, user } = await setup(PEOPLE);
   await screen.findByRole("button", { name: "A la papelera" });
   expect(screen.queryByRole("button", { name: "Darse de baja" })).not.toBeInTheDocument();
@@ -165,7 +165,7 @@ test("darse de baja solo si alguno lo permite, y luego papelera de los mismos", 
   expect(selection.target).toMatchObject({ type: "senders", keys: [NEWS] });
 });
 
-test("con un correo abierto la papelera solo manda ese y conserva lo marcado", async () => {
+test("with an email open, trash sends only that one and keeps the selection", async () => {
   const { backend, session, group, user } = await setup(NEWS);
   session.selected = [group(PEOPLE)];
   await waitFor(() => expect(rows()).toHaveLength(30));
@@ -181,7 +181,7 @@ test("con un correo abierto la papelera solo manda ese y conserva lo marcado", a
   expect(selection.target).toMatchObject({ type: "messages" });
 });
 
-test("«Hoy» muestra los correos de todos y limita la papelera a hoy", async () => {
+test("\"Today\" shows everyone's emails and limits trash to today", async () => {
   const midnight = new Date().setHours(0, 0, 0, 0) / 1000;
   const [sample] = sampleMessages();
   const mail = (id: number, address: string, date: number) =>
@@ -198,7 +198,7 @@ test("«Hoy» muestra los correos de todos y limita la papelera a hoy", async ()
   expect(screen.getByRole("heading")).toHaveTextContent("Hoy");
   expect(within(list).getByText(SHOP)).toBeInTheDocument();
   expect(lists(backend).at(-1)).toMatchObject({ key: null, since: midnight, inboxOnly: true });
-  // Sin nada elegido, la papelera no actúa.
+  // With nothing chosen, trash does nothing.
   expect(screen.getByRole("button", { name: "A la papelera" })).toBeDisabled();
 
   session.focused = (await groups(backend, session.scope)).find((g) => g.key === SHOP)!;
@@ -213,7 +213,7 @@ test("«Hoy» muestra los correos de todos y limita la papelera a hoy", async ()
   await waitFor(() => expect(within(screen.getByRole("list", { name: "Correos: Hoy" })).getAllByRole("listitem")).toHaveLength(1));
 });
 
-test("una dirección dentro de un dominio se pide y se borra por dirección", async () => {
+test("an address inside a domain is listed and trashed by address", async () => {
   const { backend, session, user } = await setup(null);
   session.groupBy = "domain";
   const domain = (await groups(backend, { groupBy: "domain" })).find((g) => g.key === "tienda.example")!;
@@ -230,13 +230,13 @@ test("una dirección dentro de un dominio se pide y se borra por dirección", as
 
 const finder = () => screen.getByRole("searchbox", { name: "Buscar en estos correos" });
 
-test("busca dentro del grupo y manda solo lo encontrado", async () => {
+test("searches inside the group and sends only the matches", async () => {
   const { backend, session, group, user } = await setup();
   session.selected = [group(NEWS)];
   await waitFor(() => expect(rows()).toHaveLength(100));
   await user.click(boxes()[0]!);
   await user.type(finder(), "PEDIDO");
-  // Mientras no se vea el resultado, no se puede mandar el grupo entero.
+  // Until the result shows, the whole group cannot be sent.
   await user.click(boxes()[0]!);
   expect(screen.getByRole("button", { name: /papelera/ })).toBeDisabled();
   await screen.findByText("40 encontrados");
@@ -259,7 +259,7 @@ test("busca dentro del grupo y manda solo lo encontrado", async () => {
   expect(screen.getByRole("button", { name: /papelera/ })).toBeDisabled();
 });
 
-test("al cambiar de remitente se quita el filtro", async () => {
+test("changing sender removes the filter", async () => {
   const { backend, session, group, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   await user.type(finder(), "pedido");
@@ -270,7 +270,7 @@ test("al cambiar de remitente se quita el filtro", async () => {
   expect(lists(backend).at(-1)).toMatchObject({ key: NEWS, search: null });
 });
 
-test("marca todo el grupo, también lo no cargado, menos los destacados", async () => {
+test("selects the whole group, including unloaded, except starred", async () => {
   const { backend, session, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   const mine = sampleMessages().filter((m) => m.address === SHOP);
@@ -282,7 +282,7 @@ test("marca todo el grupo, también lo no cargado, menos los destacados", async 
   expect(rows()).toHaveLength(100);
   expect(screen.getByRole("note")).toHaveTextContent(`${mine.length - plain.length} destacado`);
 
-  // Al refrescarse la lista, lo marcado sin cargar sigue marcado.
+  // On refresh, unloaded selections stay selected.
   const before = lists(backend).length;
   session.revision++;
   await waitFor(() => expect(lists(backend).length).toBeGreaterThan(before + 1));
@@ -292,7 +292,7 @@ test("marca todo el grupo, también lo no cargado, menos los destacados", async 
   expect(target.type === "messages" && [...target.ids].sort()).toEqual([...plain].sort());
 });
 
-test("con filtro marca solo lo encontrado, y se puede desmarcar", async () => {
+test("with a filter selects only matches, and can unselect", async () => {
   const { user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   await user.type(screen.getByRole("searchbox"), "invierno");
@@ -304,7 +304,7 @@ test("con filtro marca solo lo encontrado, y se puede desmarcar", async () => {
   expect(screen.queryByRole("note")).not.toBeInTheDocument();
 });
 
-test("en «Hoy», sin grupo elegido, lo encontrado se puede marcar y mandar", async () => {
+test("in \"Today\", with no group chosen, matches can be selected and sent", async () => {
   const { session, user } = await setup(null);
   session.show("today");
   const list = await screen.findByRole("list", { name: "Correos: Hoy" });
@@ -315,11 +315,11 @@ test("en «Hoy», sin grupo elegido, lo encontrado se puede marcar y mandar", as
   expect(await screen.findByRole("button", { name: /^Mandar \d+ a la papelera$/ })).toBeEnabled();
 });
 
-test("«No contiene» marca y manda justo los que no llevan lo escrito", async () => {
+test("\"Does not contain\" selects and sends exactly those without the text", async () => {
   const { backend, session, group, user } = await setup();
   const mode = () => screen.getByRole("combobox", { name: "Cómo buscar" });
   await waitFor(() => expect(rows()).toHaveLength(100));
-  // Sin nada escrito no filtra.
+  // With nothing typed there is no filter.
   await user.selectOptions(mode(), "No contiene");
   expect(rows()).toHaveLength(100);
   await user.selectOptions(mode(), "Contiene");
@@ -327,7 +327,7 @@ test("«No contiene» marca y manda justo los que no llevan lo escrito", async (
   await screen.findByText("40 encontrados");
   await user.click(screen.getByRole("button", { name: "Marcar todo lo encontrado" }));
 
-  // Al dar la vuelta al filtro, lo marcado antes ya no vale.
+  // Inverting the filter discards the previous selection.
   await user.selectOptions(mode(), "No contiene");
   await screen.findByText("80 encontrados");
   expect(rows().some((row) => /pedido/i.test(row.textContent!))).toBe(false);
@@ -346,7 +346,7 @@ test("«No contiene» marca y manda justo los que no llevan lo escrito", async (
   expect(selection.search).toEqual({ text: "pedido", exclude: true });
   await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
 
-  // Otro remitente empieza sin filtro y en «Contiene».
+  // Another sender starts without a filter and on "Contains".
   session.focused = group(NEWS);
   await waitFor(() => expect(rows()).toHaveLength(30));
   expect(mode()).toHaveDisplayValue("Contiene");
@@ -355,7 +355,7 @@ test("«No contiene» marca y manda justo los que no llevan lo escrito", async (
 const labelRequests = (backend: ReturnType<typeof createMockBackend>) =>
   backend.calls.filter((c) => c.method === "addLabel").map((c) => c.args as [MessageSelection, string]);
 
-test("etiqueta lo marcado con una etiqueta que ya existe y conserva las marcas", async () => {
+test("labels the selection with an existing label and keeps it selected", async () => {
   const { backend, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   await user.click(boxes()[0]!);
@@ -381,7 +381,7 @@ test("etiqueta lo marcado con una etiqueta que ya existe y conserva las marcas",
   expect(screen.queryByText(/añadida a/)).not.toBeInTheDocument();
 });
 
-test("etiqueta con una nueva lo que no lleva el texto; si falla, se puede repetir", async () => {
+test("labels with a new one what lacks the text; if it fails it can be repeated", async () => {
   const { backend, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   await user.selectOptions(screen.getByRole("combobox", { name: "Cómo buscar" }), "No contiene");
@@ -402,7 +402,7 @@ test("etiqueta con una nueva lo que no lleva el texto; si falla, se puede repeti
   ]);
 });
 
-test("marca como abiertos y como no abiertos lo elegido, y conserva las marcas", async () => {
+test("marks the selection opened and not opened, keeping it selected", async () => {
   const { backend, user } = await setup(NEWS);
   await waitFor(() => expect(rows()).toHaveLength(30));
   const unopened = () => screen.queryAllByRole("img", { name: "Sin abrir" }).length;
@@ -426,7 +426,7 @@ test("marca como abiertos y como no abiertos lo elegido, y conserva las marcas",
   expect((await groups(backend)).find((group) => group.key === NEWS)?.unread).toBe(2);
 });
 
-test("marcar como no abierto el correo que se lee vuelve a la lista", async () => {
+test("marking the email being read as not opened returns to the list", async () => {
   const { user } = await setup(NEWS);
   await waitFor(() => expect(rows()).toHaveLength(30));
   await user.click(within(rows()[0]!).getByRole("button"));
@@ -438,7 +438,7 @@ test("marcar como no abierto el correo que se lee vuelve a la lista", async () =
   await waitFor(() => expect(within(rows()[0]!).getByRole("img", { name: "Sin abrir" })).toBeInTheDocument());
 });
 
-test("sin poder cargar las etiquetas se puede escribir el nombre", async () => {
+test("the name can be typed when labels cannot load", async () => {
   const { backend, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));
   backend.failNext("listLabels", "network");
@@ -449,7 +449,7 @@ test("sin poder cargar las etiquetas se puede escribir el nombre", async () => {
   await screen.findByText("«Zelle» añadida a 120 correos.");
 });
 
-test("una categoría lista los correos de todos, y sus acciones no salen de ella", async () => {
+test("a category lists everyone's emails, and its actions stay inside it", async () => {
   const { backend, session, group, user } = await setup(null);
   session.category = "promotions";
   const list = await screen.findByRole("list", { name: "Correos: Promociones" });
@@ -458,7 +458,7 @@ test("una categoría lista los correos de todos, y sus acciones no salen de ella
   expect(screen.getByText("150 correos")).toBeInTheDocument();
   expect(lists(backend).at(-1)).toMatchObject({ key: null, category: "promotions", inboxOnly: false, since: null });
 
-  // También en «Hoy», y al elegir un remitente dentro de ella.
+  // Also in "Today", and when choosing a sender inside it.
   session.show("today");
   await screen.findByRole("heading", { name: "Hoy · Promociones" });
   await waitFor(() => expect(lists(backend).at(-1)).toMatchObject({ category: "promotions", inboxOnly: true }));
@@ -474,7 +474,7 @@ test("una categoría lista los correos de todos, y sus acciones no salen de ella
   expect(selection).toMatchObject({ category: "promotions", target: { type: "senders", keys: [SHOP] } });
 });
 
-test("un periodo muestra solo lo suyo y, al avanzar, conserva lo marcado que sigue dentro", async () => {
+test("a period shows only its mail and, when time advances, keeps selections still inside", async () => {
   const [sample] = sampleMessages();
   const now = Math.floor(Date.now() / 1000);
   const mail = (id: number, hours: number) =>
@@ -498,7 +498,7 @@ test("un periodo muestra solo lo suyo y, al avanzar, conserva lo marcado que sig
   later.mockRestore();
 });
 
-test("distingue los correos sin abrir, y al abrir uno deja de estarlo", async () => {
+test("tells unopened emails apart, and opening one clears that", async () => {
   const { session, user } = await setup(NEWS);
   await waitFor(() => expect(rows()).toHaveLength(30));
   const unopened = () => rows().filter((row) => within(row).queryByRole("img", { name: "Sin abrir" }));

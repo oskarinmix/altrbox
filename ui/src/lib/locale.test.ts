@@ -7,7 +7,7 @@ import { setup } from "../accounts/testing";
 import { errorText, formatCount, formatDate, formatSize, formatTime } from "./format";
 import { locale } from "./locale.svelte";
 
-test("sin nada elegido, la interfaz está en inglés", async () => {
+test("with nothing chosen, the interface is in English", async () => {
   localStorage.clear();
   vi.resetModules();
   const fresh = await import("./locale.svelte");
@@ -16,7 +16,7 @@ test("sin nada elegido, la interfaz está en inglés", async () => {
   expect(document.documentElement.lang).toBe("en");
 });
 
-test("se cambia a español en los ajustes, al momento, y se recuerda", async () => {
+test("switching to Spanish in settings applies at once and is remembered", async () => {
   locale.current = "en";
   await setup(TopBar);
   const user = userEvent.setup();
@@ -30,7 +30,7 @@ test("se cambia a español en los ajustes, al momento, y se recuerda", async () 
   expect((await import("./locale.svelte")).locale.current).toBe("es");
 });
 
-test("también se elige en la bienvenida", async () => {
+test("it can also be chosen on the welcome screen", async () => {
   locale.current = "en";
   await setup(Welcome);
   expect(screen.getByRole("heading")).toHaveTextContent("Add your Gmail account");
@@ -38,7 +38,7 @@ test("también se elige en la bienvenida", async () => {
   expect(screen.getByRole("heading")).toHaveTextContent("Añade tu cuenta de Gmail");
 });
 
-test("números, fechas y errores siguen el idioma", () => {
+test("numbers, dates and errors follow the language", () => {
   const at = new Date(2025, 11, 26, 18, 5).getTime() / 1000;
   locale.current = "en";
   expect([formatCount(12345), formatSize(9_400_000)]).toEqual(["12,345", "9.4 MB"]);

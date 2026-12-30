@@ -15,7 +15,7 @@ async function open(keys = KEYS, backend = createMockBackend()) {
 const dialog = () => screen.getByRole("dialog");
 const section = (name: RegExp) => within(screen.getByRole("region", { name }));
 
-test("agrupa por método y muestra cada dominio antes de contactar", async () => {
+test("groups by method and shows each domain before contacting", async () => {
   const { backend } = await open();
   await screen.findByRole("region", { name: /Altrbox enviará/ });
   expect(section(/Altrbox enviará/).getAllByText("tienda.example")).not.toHaveLength(0);
@@ -25,7 +25,7 @@ test("agrupa por método y muestra cada dominio antes de contactar", async () =>
   expect(called(backend, "confirmUnsubscribe")).toEqual([]);
 });
 
-test("confirma y muestra resultados como solicitada, con Abrir página y la papelera al final", async () => {
+test("confirms and shows results as requested, with Open page and trash at the end", async () => {
   const { backend, onclose, user } = await open();
   await user.click(await screen.findByRole("button", { name: "Pedir la baja" }));
   expect((await screen.findAllByText(/Baja solicitada/)).length).toBeGreaterThan(0);
@@ -41,19 +41,19 @@ test("confirma y muestra resultados como solicitada, con Abrir página y la pape
   expect(onclose).toHaveBeenCalledWith(true);
 });
 
-test("sin remitentes con baja lo dice y no permite confirmar", async () => {
+test("without senders with unsubscribe it says so and does not allow confirming", async () => {
   await open(["luis@gmail.com"]);
   expect(await screen.findByText(/Ninguno de estos remitentes ofrece baja/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Pedir la baja|Continuar/ })).toBeNull();
 });
 
-test("solo por correo no permite confirmar", async () => {
+test("mail only does not allow confirming", async () => {
   await open(["alertas@banco.example"]);
   await screen.findByRole("region", { name: /Solo por correo/ });
   expect(screen.queryByRole("button", { name: /Pedir la baja|Continuar/ })).toBeNull();
 });
 
-test("es modal, enfoca Cancelar y Escape cierra sin contactar", async () => {
+test("is modal, focuses Cancel and Escape closes without contacting", async () => {
   const { backend, onclose } = await open();
   expect(dialog()).toHaveProperty("open", true);
   expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
@@ -62,7 +62,7 @@ test("es modal, enfoca Cancelar y Escape cierra sin contactar", async () => {
   expect(called(backend, "confirmUnsubscribe")).toEqual([]);
 });
 
-test("si la vista previa caducó, pide otra y no cierra", async () => {
+test("if the preview expired, requests another and does not close", async () => {
   const backend = createMockBackend();
   const { onclose, user } = await open(KEYS, backend);
   const confirm = await screen.findByRole("button", { name: "Pedir la baja" });
@@ -74,7 +74,7 @@ test("si la vista previa caducó, pide otra y no cierra", async () => {
   expect(onclose).not.toHaveBeenCalled();
 });
 
-test("si falla la vista previa, ofrece reintentar", async () => {
+test("if the preview fails, offers to retry", async () => {
   const backend = createMockBackend();
   backend.failNext("previewUnsubscribe", "network");
   const { user } = await open(KEYS, backend);
@@ -82,7 +82,7 @@ test("si falla la vista previa, ofrece reintentar", async () => {
   expect(await screen.findByRole("button", { name: "Pedir la baja" })).toBeInTheDocument();
 });
 
-test("al desmontarse no vuelve a avisar: un onclose(true) no lo pisa un false", async () => {
+test("once unmounted it does not notify again: a false does not overwrite an onclose(true)", async () => {
   const onclose = vi.fn();
   const { unmount } = await setup(UnsubscribeDialog, {
     props: { accountIds: null, groupBy: "address", keys: KEYS, onclose },

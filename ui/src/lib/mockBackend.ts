@@ -13,9 +13,11 @@ export function appError(code: ErrorCode): AppError {
 export interface MockOptions {
   accounts?: Account[];
   messages?: MessageRow[];
-  /** Milisegundos entre confirmar y ejecutar. */
+  categoryOf?: (address: string) => Category;
+  labels?: string[];
+  /** Milliseconds between confirming and executing. */
   undoMs?: number;
-  /** Milisegundos que dura una sincronización. */
+  /** Milliseconds a sync lasts. */
   syncMs?: number;
 }
 
@@ -50,7 +52,7 @@ export function sampleMessages(now = Math.floor(Date.now() / 1000)): MessageRow[
 
 export interface MockBackend extends Backend {
   emit(event: EngineEvent): void;
-  /** La próxima llamada a `method` falla con `code`. */
+  /** The next call to `method` fails with `code`. */
   failNext(method: keyof Backend, code: ErrorCode): void;
   calls: { method: string; args: unknown[] }[];
 }
@@ -65,7 +67,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   const protectedSenders = new Set<string>();
   const pinned = new Set<string>();
   let rules: Rule[] = [];
-  const labels = new Set(["Casa", "Compras", "Trabajo"]);
+  const labels = new Set(options.labels ?? ["Casa", "Compras", "Trabajo"]);
   const requested = new Map<string, number>();
   const trashPreviews = new Map<string, { ids: number[]; withoutReceipts: number[] }>();
   const unsubscribePreviews = new Map<string, UnsubscribePreview>();
@@ -79,7 +81,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     return groupBy === "address" || PERSONAL.includes(domain) ? address : domain;
   };
   const categoryOf = ({ address }: MessageRow): Category =>
-    /tienda/.test(address) ? "promotions" : /red/.test(address) ? "social" : /banco/.test(address) ? "updates" : "primary";
+    options.categoryOf ? options.categoryOf(address) : /tienda/.test(address) ? "promotions" : /red/.test(address) ? "social" : /banco/.test(address) ? "updates" : "primary";
   const visible = (
     accountIds: number[] | null, inboxOnly: boolean, category: Category | null, since: number | null,
   ) => {
@@ -103,7 +105,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
     visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) =>
       target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
     );
-  /** Como `rules::clean_rule`, sin conocer los sufijos públicos. */
+  /** Like `rules::clean_rule`, without knowing the public suffixes. */
   const cleanRule = (draft: RuleDraft): RuleDraft => {
     const senders = draft.senders.map((raw) => raw.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
     const text = draft.search?.text.trim() ?? "";
@@ -430,7 +432,7 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   return { ...wrapped, emit, calls, failNext: (method, code) => void failures.set(method, code) };
 }
 
-/** Copia los datos, como haría la conexión real; deja pasar funciones. */
+/** Copies the data, as the real connection would; lets functions through. */
 function copyOf(value: unknown): unknown {
   return typeof value === "function" || value === undefined ? value : structuredClone(value);
 }

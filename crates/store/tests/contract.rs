@@ -1,4 +1,4 @@
-//! Contrato de `Store` y casos propios de SQLite.
+//! `Store` contract and SQLite-specific cases.
 
 use std::sync::{Arc, Mutex};
 
@@ -11,8 +11,8 @@ use altrbox_store::SqliteStore;
 use tempfile::TempDir;
 
 fn temp_store() -> (TempDir, SqliteStore) {
-    let dir = tempfile::tempdir().expect("directorio temporal");
-    let store = SqliteStore::open(&dir.path().join("altrbox.sqlite")).expect("abrir almacén");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let store = SqliteStore::open(&dir.path().join("altrbox.sqlite")).expect("open store");
     (dir, store)
 }
 
@@ -21,8 +21,8 @@ fn sqlite_store_fulfills_contract_on_disk() {
     let dirs = Arc::new(Mutex::new(Vec::new()));
     let held = dirs.clone();
     store_contract::run_all(&|| {
-        let dir = tempfile::tempdir().expect("directorio temporal");
-        let store = SqliteStore::open(&dir.path().join("altrbox.sqlite")).expect("abrir almacén");
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let store = SqliteStore::open(&dir.path().join("altrbox.sqlite")).expect("open store");
         held.lock().expect("dirs").push(dir);
         Box::new(store)
     });
@@ -30,7 +30,7 @@ fn sqlite_store_fulfills_contract_on_disk() {
 
 #[test]
 fn sqlite_store_fulfills_contract_in_memory() {
-    store_contract::run_all(&|| Box::new(SqliteStore::open_in_memory().expect("memoria")));
+    store_contract::run_all(&|| Box::new(SqliteStore::open_in_memory().expect("in-memory store")));
 }
 
 #[test]
@@ -121,8 +121,8 @@ fn file_uses_wal_foreign_keys_and_busy_timeout() {
     let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0)).unwrap();
     assert_eq!(mode.to_lowercase(), "wal");
 
-    // Las claves foráneas y el tiempo de espera son por conexión: se comprueban al abrir.
-    // Las claves foráneas y busy_timeout se aplican en cada conexión de SqliteStore.
+    // Foreign keys and the busy timeout are per connection: checked on open.
+    // Foreign keys and busy_timeout apply to every SqliteStore connection.
     let _store = SqliteStore::open(&_dir.path().join("altrbox.sqlite")).unwrap();
 }
 
@@ -212,7 +212,7 @@ fn save_batch_is_atomic_when_a_message_fails() {
             "CREATE TRIGGER fail_uid_2 BEFORE INSERT ON messages
              WHEN NEW.uid = 2
              BEGIN
-               SELECT RAISE(ABORT, 'fallo de prueba');
+               SELECT RAISE(ABORT, 'test failure');
              END;",
         )
         .unwrap();
@@ -354,11 +354,11 @@ fn bodies_are_evicted() {
     };
     store.put_body(ids[2], &body("viejo")).unwrap();
     store.put_body(ids[1], &body("medio")).unwrap();
-    // Leer cuenta como uso: el más antiguo deja de ser el primero en salir.
+    // Reading counts as use: the oldest is no longer first to be evicted.
     assert!(store.body(ids[2]).unwrap().is_some());
     store.put_body(ids[0], &body("nuevo")).unwrap();
 
-    assert!(store.body(ids[1]).unwrap().is_none(), "el menos usado debe salir");
+    assert!(store.body(ids[1]).unwrap().is_none(), "the least used one must be evicted");
     assert!(store.body(ids[2]).unwrap().is_some());
     assert!(store.body(ids[0]).unwrap().is_some());
 }

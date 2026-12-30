@@ -1,6 +1,6 @@
-//! Nombres de etiquetas de Gmail.
+//! Gmail label names.
 
-/// Nombres que Gmail reserva para sus carpetas.
+/// Names Gmail reserves for its folders.
 const RESERVED: &[&str] = &[
     "all mail",
     "bin",
@@ -20,8 +20,8 @@ const RESERVED: &[&str] = &[
 ];
 const MAX_CHARS: usize = 225;
 
-/// Nombre listo para usar, o `None` si no puede ser una etiqueta del usuario.
-/// La barra `\` se rechaza siempre: Gmail entiende `\Trash` como mandar a la papelera.
+/// Name ready to use, or `None` if it cannot be a user label.
+/// A backslash `\` is always rejected: Gmail reads `\Trash` as a move to the trash.
 pub fn clean_label(raw: &str) -> Option<String> {
     let name = raw.trim();
     let first = name.split('/').next().unwrap_or_default().trim().to_lowercase();

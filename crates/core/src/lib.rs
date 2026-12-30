@@ -1,4 +1,4 @@
-//! Tipos, interfaces y reglas puras. Sin red, disco ni base de datos.
+//! Types, interfaces and pure rules. No network, disk or database.
 
 pub mod error;
 #[cfg(feature = "fakes")]

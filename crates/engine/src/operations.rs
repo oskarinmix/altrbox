@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashSet};
 use super::*;
 use OperationState::*;
 
-/// Las que aún interesan a la interfaz.
+/// Those the UI still cares about.
 const OPEN: &[OperationState] = &[Waiting, Paused, Running, Partial, Failed];
 
 impl Engine {
@@ -120,7 +120,7 @@ impl Engine {
                 tracing::warn!(
                     operation_id = id,
                     code = code_text(err.code),
-                    "No se pudo guardar el avance de la operación"
+                    "Could not save the operation progress"
                 );
             }
         });
@@ -148,7 +148,7 @@ impl Engine {
                 }
                 Err(_) => {
                     storage_error
-                        .get_or_insert(error(ErrorCode::Internal, "Falló la tarea de papelera"));
+                        .get_or_insert(error(ErrorCode::Internal, "The trash task failed"));
                 }
             }
         }
@@ -312,7 +312,7 @@ impl Engine {
 }
 
 fn invalid_state() -> AltrboxError {
-    error(ErrorCode::InvalidState, "La operación ya no permite esta acción")
+    error(ErrorCode::InvalidState, "The operation no longer allows this action")
 }
 
 const ERROR_TEXT: &[(ErrorCode, &str)] = &[

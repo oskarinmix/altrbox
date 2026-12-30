@@ -1,4 +1,4 @@
-//! Coordinación de cuentas, sincronización y acciones de Altrbox.
+//! Coordination of Altrbox accounts, sync and actions.
 
 mod changes;
 mod operations;
@@ -58,15 +58,15 @@ pub struct Engine {
 
 #[derive(Default)]
 struct AccountLocks {
-    /// Turno sobre los datos de la cuenta. La sincronización lo cede entre lotes.
+    /// Turn over the account's data. Sync yields it between batches.
     session: Mutex<()>,
-    /// Una sola sincronización a la vez.
+    /// Only one sync at a time.
     sync: Mutex<()>,
-    /// Si se está sincronizando ahora mismo, para avisar a la interfaz.
+    /// Whether a sync is running right now, to tell the UI.
     running: StdMutex<bool>,
-    /// Adelanta el reintento de una sincronización en espera.
+    /// Brings forward the retry of a waiting sync.
     wake: Notify,
-    /// Última revisión del estado de todos los correos.
+    /// Last check of the state of all messages.
     full_check: StdMutex<Option<Instant>>,
 }
 
@@ -93,7 +93,7 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|_| error(ErrorCode::Internal, "Falló una tarea local"))?
+        .map_err(|_| error(ErrorCode::Internal, "A local task failed"))?
 }
 
 fn clean_password(password: Secret) -> Secret {
@@ -107,7 +107,7 @@ impl Engine {
             || config.sync_interval.is_zero()
             || config.retry_base.is_zero()
         {
-            return Err(error(ErrorCode::InvalidInput, "La configuración contiene un límite nulo"));
+            return Err(error(ErrorCode::InvalidInput, "The configuration contains a zero limit"));
         }
         let (events, _) = broadcast::channel(256);
         let (stop, _) = watch::channel(false);
@@ -143,7 +143,7 @@ impl Engine {
     pub async fn shutdown(&self) {
         let _shutdown = self.inner.shutdown.lock().await;
         let tasks = {
-            let mut tasks = self.inner.tasks.lock().expect("registro de tareas");
+            let mut tasks = self.inner.tasks.lock().expect("task registry");
             self.inner.stop.send_replace(true);
             std::mem::take(&mut *tasks)
         };
@@ -156,7 +156,7 @@ impl Engine {
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        let mut tasks = self.inner.tasks.lock().expect("registro de tareas");
+        let mut tasks = self.inner.tasks.lock().expect("task registry");
         if !self.stopped() {
             tasks.retain(|task| !task.is_finished());
             tasks.push(tokio::spawn(work(self.clone())));
@@ -212,7 +212,7 @@ impl Engine {
     ) -> Result<(Box<dyn MailSession>, MailFolders, MailboxStatus)> {
         let account = self.account(id).await?;
         if account.status == AccountStatus::NeedsReconnect {
-            return Err(error(ErrorCode::AuthFailed, "Hay que reconectar la cuenta"));
+            return Err(error(ErrorCode::AuthFailed, "The account must be reconnected"));
         }
         let secrets = self.inner.deps.secrets.clone();
         let email = account.email.clone();
@@ -226,7 +226,7 @@ impl Engine {
             },
             Err(err) if err.code == ErrorCode::NotFound => {
                 self.status(id, AccountStatus::NeedsReconnect).await?;
-                return Err(error(ErrorCode::AuthFailed, "Falta la contraseña de la cuenta"));
+                return Err(error(ErrorCode::AuthFailed, "The account password is missing"));
             }
             Err(err) => return Err(err),
         };
@@ -258,11 +258,11 @@ impl Engine {
     pub async fn add_account(&self, email: &str, password: Secret) -> Result<Account> {
         let email = sender::normalize_address(email);
         if email.is_empty() || email.matches('@').count() != 1 {
-            return Err(error(ErrorCode::InvalidInput, "La dirección de correo no es válida"));
+            return Err(error(ErrorCode::InvalidInput, "The email address is not valid"));
         }
         let _accounts = self.inner.accounts.lock().await;
         if self.list_accounts().await?.iter().any(|account| account.email == email) {
-            return Err(error(ErrorCode::AlreadyExists, "La cuenta ya existe"));
+            return Err(error(ErrorCode::AlreadyExists, "The account already exists"));
         }
         let credentials = Credentials {
             email,
@@ -377,7 +377,7 @@ impl Engine {
     pub async fn open_message(&self, id: MessageId) -> Result<OpenedMessage> {
         let (message, cached) =
             self.store(move |store| Ok((store.message(id)?, store.body(id)?))).await?;
-        // Lo ya leído y guardado se abre sin esperar turno.
+        // What was already read and saved opens without waiting for a turn.
         if let Some(content) = cached.filter(|_| message.seen) {
             return Ok(OpenedMessage { message, content });
         }

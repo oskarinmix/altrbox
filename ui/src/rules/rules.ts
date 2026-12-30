@@ -2,17 +2,17 @@ import type { Rule, RuleDraft } from "../lib/api";
 import { formatCount } from "../lib/format";
 import { t } from "../lib/locale.svelte";
 
-/** Dominios en los que escribe cualquiera: enteros no pueden ir a la papelera. Núcleo: `sender.rs`. */
+/** Domains anyone can write from: they cannot go to trash whole. Core: `sender.rs`. */
 const PERSONAL = new Set(
   ("gmail.com googlemail.com outlook.com outlook.es hotmail.com hotmail.es live.com msn.com yahoo.com yahoo.es " +
     "ymail.com icloud.com me.com mac.com aol.com proton.me protonmail.com gmx.com gmx.net gmx.es mail.com zoho.com fastmail.com " +
     "hey.com tutanota.com yandex.com qq.com 163.com").split(" "),
 );
 
-/** Uno por línea, o separados por comas, puntos y coma o espacios. Sin repetidos. */
+/** One per line, or separated by commas, semicolons or spaces. No duplicates. */
 export const parseSenders = (text: string): string[] => [...new Set(text.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
 
-/** Solo para señalar cuál falla: quien decide si vale es el backend. */
+/** Only to point out which one fails: the backend decides whether it is valid. */
 export const suspicious = (senders: string[]): string[] =>
   senders.filter((raw) => {
     const bare = raw.replace(/^https?:\/\//, "").replace(/^[*@.<]+/, "").replace(/>$/, "").split(/[/?#]/)[0]!;
@@ -22,7 +22,7 @@ export const suspicious = (senders: string[]): string[] =>
 export const personalDomains = (senders: string[]): string[] =>
   senders.map((sender) => sender.replace(/^@/, "")).filter((sender) => PERSONAL.has(sender));
 
-/** Las direcciones cuyo dominio se puede usar entero pasan a ser ese dominio. */
+/** Addresses whose domain can be used whole become that domain. */
 export const wholeDomains = (senders: string[]): string[] => [
   ...new Set(
     senders.map((sender) => {
@@ -32,7 +32,7 @@ export const wholeDomains = (senders: string[]): string[] => [
   ),
 ];
 
-/** Bloquear es esto: a la papelera todo lo de unos remitentes. */
+/** Blocking is this: everything from some senders goes to trash. */
 export const isBlock = (rule: RuleDraft): boolean =>
   rule.action.type === "trash" && rule.senders.length > 0 && rule.search === null;
 
@@ -59,7 +59,7 @@ function action({ action }: RuleDraft): string {
   ]);
 }
 
-/** Qué hace una regla, en una frase. */
+/** What a rule does, in one sentence. */
 export function ruleSentence(rule: Rule | RuleDraft): string {
   if (isBlock(rule))
     return t(`Blocked: ${who(rule.senders, 3)} (new emails go to trash)`, `Bloqueado: ${who(rule.senders, 3)} (lo nuevo va a la papelera)`);
@@ -75,7 +75,7 @@ export function ruleSentence(rule: Rule | RuleDraft): string {
   return `${from}: ${action(rule)}.`;
 }
 
-/** Para elegirla en una lista: lo que hace y con quién. */
+/** To pick it from a list: what it does and with whom. */
 export const ruleName = (rule: Rule): string => {
   const what = action(rule);
   return `${what.charAt(0).toUpperCase()}${what.slice(1)} · ${who(rule.senders, 2)}`;

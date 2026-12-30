@@ -1,20 +1,33 @@
+@font-face { font-family: Manrope; src: url("./fonts/Manrope_400Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Manrope; src: url("./fonts/Manrope_700Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f7f5, #161917);
-  --surface: light-dark(#ffffff, #1e2220);
-  /** Fondo de los correos ya leídos, algo hundido. */
-  --read: light-dark(#e9ece8, #111412);
-  --border: light-dark(#dde1dc, #323834);
-  --text: light-dark(#1b211d, #e8ece9);
-  --muted: light-dark(#5c665f, #a0aaa3);
-  --accent: light-dark(#0b6b4f, #5cc8a0);
-  --on-accent: light-dark(#ffffff, #0c1f18);
-  --selected: light-dark(#e2f1ea, #24382f);
-  --warning: light-dark(#8a5a00, #f0b84a);
+  /* Brand colours. Lime is a fill: never lime text or thin lines on light backgrounds. */
+  --ink: #151a1c;
+  --lime: #d4f45b;
+  --chalk: #f4f4ed;
+  --bg: light-dark(var(--chalk), var(--ink));
+  --surface: light-dark(#ffffff, #20282a);
+  /** Background of already opened emails, slightly sunken. */
+  --read: light-dark(#eaebe2, #111517);
+  --border: light-dark(#c7cec7, #394645);
+  /** Edge of text fields and selects: it alone marks them, so it needs 3:1. */
+  --field-border: light-dark(#75827c, #72817f);
+  --text: light-dark(var(--ink), var(--chalk));
+  --muted: light-dark(#53615c, #a7b1ac);
+  /** Functional text, lines, focus and checkboxes. */
+  --accent: light-dark(#416408, var(--lime));
+  /** Filled actions and highlights, in both themes. */
+  --fill: var(--lime);
+  --on-fill: var(--ink);
+  --selected: light-dark(#e8f2c6, #2c3820);
+  --warning: light-dark(#805300, #f0b84a);
   --danger: light-dark(#b3261e, #ff8a80);
-  --radius: 8px;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 16px;
   --row: 40px;
-  font: 14px/1.45 system-ui, sans-serif;
+  font: 14px/1.45 Manrope, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
@@ -24,12 +37,13 @@ button, select, input:not([type="checkbox"], [type="radio"]) {
   min-height: 32px; padding: 0 12px; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius);
 }
+select, input:not([type="checkbox"], [type="radio"]) { border-color: var(--field-border); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 button { cursor: pointer; }
 button:has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 button.icon { width: 32px; padding: 0; flex: none; }
 button:hover:not(:disabled) { border-color: var(--muted); }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary { background: var(--fill); border-color: var(--fill); color: var(--on-fill); font-weight: 700; }
 button.danger { color: var(--danger); border-color: currentColor; }
 button:disabled { opacity: 0.5; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

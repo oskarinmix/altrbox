@@ -1,4 +1,4 @@
-//! Interfaces entre módulos. `engine` solo conoce estas, nunca las implementaciones.
+//! Interfaces between modules. `engine` knows only these, never the implementations.
 
 use std::collections::HashMap;
 
@@ -8,56 +8,56 @@ use crate::{error::Result, types::*};
 
 #[async_trait]
 pub trait MailConnector: Send + Sync {
-    /// Conecta e inicia sesión. `AuthFailed` si se rechaza la contraseña.
+    /// Connects and logs in. `AuthFailed` if the password is rejected.
     async fn connect(&self, credentials: &Credentials) -> Result<Box<dyn MailSession>>;
 }
 
-/// Una conexión IMAP. Tras un error `Network` la sesión se descarta.
+/// One IMAP connection. After a `Network` error the session is discarded.
 #[async_trait]
 pub trait MailSession: Send {
-    /// `AllMailHidden` si no aparece la carpeta `\All`.
+    /// `AllMailHidden` if the `\All` folder is missing.
     async fn folders(&mut self) -> Result<MailFolders>;
-    /// Selecciona "Todos". Los demás métodos actúan sobre ella.
+    /// Selects "All Mail". The other methods act on it.
     async fn open_all_mail(&mut self, folder: &str) -> Result<MailboxStatus>;
-    /// UID existentes en `first..=last`, en orden ascendente.
+    /// Existing UIDs in `first..=last`, in ascending order.
     async fn list_uids(&mut self, first: u32, last: u32) -> Result<Vec<u32>>;
-    /// No marca como leído. Omite los UID que ya no existen.
+    /// Does not mark as read. Skips UIDs that no longer exist.
     async fn fetch_headers(&mut self, uids: &[u32]) -> Result<Vec<RemoteMessage>>;
     async fn fetch_flags(&mut self, uids: &[u32]) -> Result<Vec<RemoteFlags>>;
-    /// Categoría de los UID en `first..=last` que no están en la principal.
-    /// `Unsupported` si Gmail rechaza la consulta.
+    /// Category of the UIDs in `first..=last` that are not in primary.
+    /// `Unsupported` if Gmail rejects the query.
     async fn categories(&mut self, first: u32, last: u32) -> Result<HashMap<u32, Category>>;
-    /// Correo completo, sin marcarlo como leído. `NotFound` si ya no existe.
+    /// Full message, without marking it as read. `NotFound` if it no longer exists.
     async fn fetch_raw(&mut self, uid: u32) -> Result<Vec<u8>>;
-    /// Marca como leídos o no leídos. Omite los UID que ya no existen.
+    /// Marks as read or unread. Skips UIDs that no longer exist.
     async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()>;
-    /// Archiva (`false`) o devuelve a Recibidos. Omite los UID que ya no existen.
+    /// Archives (`false`) or returns to the inbox. Skips UIDs that no longer exist.
     async fn set_in_inbox(&mut self, uids: &[u32], in_inbox: bool) -> Result<()>;
-    /// `UID MOVE`. Nunca usa EXPUNGE ni `\Deleted`; sin MOVE devuelve `Unsupported`.
+    /// `UID MOVE`. Never uses EXPUNGE or `\Deleted`; without MOVE returns `Unsupported`.
     async fn move_to_trash(&mut self, uids: &[u32], trash: &str) -> Result<()>;
-    /// Etiquetas del usuario, sin las carpetas de Gmail.
+    /// User labels, without Gmail's folders.
     async fn labels(&mut self) -> Result<Vec<String>>;
-    /// `InvalidInput` si Gmail no acepta el nombre.
+    /// `InvalidInput` if Gmail does not accept the name.
     async fn create_label(&mut self, name: &str) -> Result<()>;
-    /// Añade una etiqueta que ya existe. Omite los UID que ya no existen.
+    /// Adds an existing label. Skips UIDs that no longer exist.
     async fn add_label(&mut self, uids: &[u32], name: &str) -> Result<()>;
 }
 
 pub trait SecretStore: Send + Sync {
     fn set(&self, email: &str, password: &Secret) -> Result<()>;
-    /// `NotFound` si no hay contraseña guardada.
+    /// `NotFound` if no password is stored.
     fn get(&self, email: &str) -> Result<Secret>;
-    /// Borrar algo que no existe no es un error.
+    /// Deleting something that does not exist is not an error.
     fn delete(&self, email: &str) -> Result<()>;
 }
 
 pub trait ContentRenderer: Send + Sync {
     fn render(&self, raw: &[u8]) -> Result<RenderedMessage>;
-    /// Sustituye `data-remote-src` por `src="data:…"` en las imágenes recibidas.
+    /// Replaces `data-remote-src` with `src="data:…"` for the images received.
     fn with_images(&self, html: &str, images: &[FetchedImage]) -> String;
 }
 
-/// Únicas conexiones web de la app. Aplica las protecciones de la sección 6 del diseño.
+/// The app's only web connections. Applies the protections in section 6 of the design.
 #[async_trait]
 pub trait WebActions: Send + Sync {
     fn unsubscribe_method(&self, headers: &UnsubscribeHeaders) -> UnsubscribeMethod;
@@ -69,28 +69,28 @@ pub trait Clock: Send + Sync {
     fn now(&self) -> i64;
 }
 
-/// Síncrona: `engine` la llama desde `spawn_blocking`.
-/// `store_contract` define su comportamiento exacto.
+/// Synchronous: `engine` calls it from `spawn_blocking`.
+/// `store_contract` defines its exact behavior.
 pub trait Store: Send + Sync {
-    /// `AlreadyExists` si la dirección ya está.
+    /// `AlreadyExists` if the address is already there.
     fn add_account(&self, account: &NewAccount) -> Result<Account>;
     fn list_accounts(&self) -> Result<Vec<Account>>;
     fn account(&self, id: AccountId) -> Result<Account>;
     fn set_account_status(&self, id: AccountId, status: AccountStatus) -> Result<()>;
     fn set_account_folders(&self, id: AccountId, folders: &MailFolders) -> Result<()>;
-    /// Borra todos sus datos. Sus elementos pendientes pasan a `Skipped` como en `reset_account`.
+    /// Deletes all its data. Its pending items become `Skipped` as in `reset_account`.
     fn remove_account(&self, id: AccountId) -> Result<Vec<OperationId>>;
 
     fn sync_state(&self, id: AccountId) -> Result<SyncState>;
-    /// Guarda lote y avance en una transacción. Ignora los `outgoing`. Repetirlo no duplica.
-    /// Con `state.backfill_done` los correos que no estaban guardados son recién llegados y
-    /// quedan en `rule_queue`, salvo los que Altrbox ya mandó a la papelera: si han vuelto es
-    /// porque el usuario los rescató.
+    /// Saves batch and progress in one transaction. Ignores `outgoing`. Repeating it adds nothing.
+    /// With `state.backfill_done`, messages not stored before are new arrivals and
+    /// go into `rule_queue`, except those Altrbox already sent to the trash: if they are back,
+    /// the user rescued them.
     fn save_batch(&self, id: AccountId, batch: &[RemoteMessage], state: &SyncState) -> Result<()>;
-    /// Borra los `outgoing`. Devuelve cuántos correos cambiaron.
+    /// Deletes `outgoing` ones. Returns how many messages changed.
     fn update_flags(&self, id: AccountId, flags: &[RemoteFlags]) -> Result<u32>;
-    /// Clasifica los guardados en `first..=last`: los que no figuran son de la principal.
-    /// Hasta entonces un correo no tiene categoría. Devuelve cuántos cambiaron.
+    /// Classifies the stored ones in `first..=last`: those not listed are in primary.
+    /// Until then a message has no category. Returns how many changed.
     fn set_categories(
         &self,
         id: AccountId,
@@ -98,31 +98,31 @@ pub trait Store: Send + Sync {
         last: u32,
         categories: &HashMap<u32, Category>,
     ) -> Result<u32>;
-    /// Borra los guardados en `first..=last` que no estén en `present`.
+    /// Deletes the stored ones in `first..=last` that are not in `present`.
     fn remove_missing(&self, id: AccountId, first: u32, last: u32, present: &[u32]) -> Result<u32>;
-    /// Tras cambiar UIDVALIDITY: borra correos y avance. Los elementos pendientes de la cuenta
-    /// pasan a `Skipped`; las operaciones activas sin pendientes pasan a `Cancelled`.
-    /// Devuelve las operaciones afectadas.
+    /// After UIDVALIDITY changes: deletes messages and progress. The account's pending items
+    /// become `Skipped`; active operations with nothing pending become `Cancelled`.
+    /// Returns the affected operations.
     fn reset_account(&self, id: AccountId) -> Result<Vec<OperationId>>;
 
     fn list_senders(&self, query: &SenderQuery) -> Result<SenderPage>;
     fn list_messages(&self, query: &MessageQuery) -> Result<MessagePage>;
-    /// Cuántos correos visibles hay en cada uno, en el mismo orden.
+    /// How many visible messages each has, in the same order.
     fn count_messages(&self, scopes: &[MailScope]) -> Result<Vec<u32>>;
     fn message(&self, id: MessageId) -> Result<MessageRow>;
-    /// Omite los que ya no existen.
+    /// Skips those that no longer exist.
     fn set_seen(&self, ids: &[MessageId], seen: bool) -> Result<()>;
-    /// Omite los que ya no existen.
+    /// Skips those that no longer exist.
     fn set_in_inbox(&self, ids: &[MessageId], in_inbox: bool) -> Result<()>;
     fn body(&self, id: MessageId) -> Result<Option<RenderedMessage>>;
     fn put_body(&self, id: MessageId, body: &RenderedMessage) -> Result<()>;
 
-    /// Correos visibles que cumplen la selección, sin protegidos ni, si toca, destacados.
+    /// Visible messages matching the selection, without protected ones or, if so set, starred ones.
     fn select_trash_targets(&self, selection: &TrashSelection) -> Result<TrashTargets>;
     fn create_operation(&self, operation: &NewOperation) -> Result<Operation>;
     fn operation(&self, id: OperationId) -> Result<Operation>;
     fn list_operations(&self, states: &[OperationState]) -> Result<Vec<Operation>>;
-    /// Cambio atómico. `false` si el estado actual no está en `from`.
+    /// Atomic change. `false` if the current state is not in `from`.
     fn transition_operation(
         &self,
         id: OperationId,
@@ -131,15 +131,15 @@ pub trait Store: Send + Sync {
         error: Option<&str>,
     ) -> Result<bool>;
     fn pending_items(&self, id: OperationId) -> Result<Vec<OperationItem>>;
-    /// `Moved` borra además el correo guardado y recuerda su `gmail_id`, también tras
-    /// `reset_account`, para que ninguna regla vuelva a tocarlo si el usuario lo rescata.
+    /// `Moved` also deletes the stored message and remembers its `gmail_id`, even after
+    /// `reset_account`, so that no rule touches it again if the user rescues it.
     fn finish_items(&self, id: OperationId, ids: &[MessageId], state: ItemState) -> Result<()>;
-    /// Pasa a `Skipped` los pendientes que ahora están protegidos, o destacados si no se incluían.
+    /// Turns into `Skipped` the pending ones now protected, or starred if those were not included.
     fn skip_ineligible_items(&self, id: OperationId) -> Result<u32>;
-    /// `Failed` vuelve a `Pending`.
+    /// `Failed` goes back to `Pending`.
     fn retry_failed_items(&self, id: OperationId) -> Result<u32>;
 
-    /// Cabeceras del correo más reciente que las tenga, por cuenta y dirección.
+    /// Headers of the most recent message that has them, per account and address.
     fn unsubscribe_sources(
         &self,
         account_ids: Option<&[AccountId]>,
@@ -148,19 +148,19 @@ pub trait Store: Send + Sync {
     ) -> Result<Vec<UnsubscribeSource>>;
     fn record_unsubscribe(&self, result: &UnsubscribeResult, at: i64) -> Result<()>;
     fn set_protected(&self, addresses: &[String], protected: bool) -> Result<()>;
-    /// `key`: dirección o dominio. Cada una se fija por separado.
+    /// `key`: address or domain. Each one is pinned separately.
     fn set_pinned(&self, key: &str, pinned: bool) -> Result<()>;
 
-    /// De la más antigua a la más nueva.
+    /// From oldest to newest.
     fn list_rules(&self) -> Result<Vec<Rule>>;
-    /// Con `id` cambia la que hay y conserva `applied`; `NotFound` si ya no existe.
+    /// With `id`, changes the existing one and keeps `applied`; `NotFound` if it no longer exists.
     fn save_rule(&self, id: Option<RuleId>, draft: &RuleDraft) -> Result<Rule>;
-    /// Borrar una que no existe no es un error.
+    /// Deleting one that does not exist is not an error.
     fn delete_rule(&self, id: RuleId) -> Result<()>;
-    /// Correos visibles de la cuenta que ninguna regla ha mirado aún, como los lista
+    /// Visible messages of the account that no rule has looked at yet, as listed by
     /// `list_messages`.
     fn rule_queue(&self, id: AccountId) -> Result<Vec<MessageRow>>;
-    /// Saca esos correos de la cola y suma a cada regla los que le tocaron, en una transacción.
-    /// Omite los correos y las reglas que ya no existen.
+    /// Takes those messages off the queue and adds each rule's matches to it, in one transaction.
+    /// Skips messages and rules that no longer exist.
     fn finish_rules(&self, ids: &[MessageId], applied: &[(RuleId, u32)]) -> Result<()>;
 }

@@ -1,4 +1,4 @@
-//! Limpieza de atributos `style` con el analizador CSS.
+//! Sanitizes `style` attributes with the CSS parser.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -57,7 +57,7 @@ fn allowed() -> &'static HashSet<&'static str> {
     SET.get_or_init(|| ALLOWED_PROPERTIES.iter().copied().collect())
 }
 
-/// Conserva declaraciones seguras de color, tamaño y alineación. Quita `url()`, `@import` y escapes.
+/// Keeps safe color, size and alignment declarations. Removes `url()`, `@import` and escapes.
 pub fn sanitize_style_attribute(style: &str) -> Option<String> {
     let mut parser = Parser::new(style);
     let mut kept = Vec::new();
@@ -93,7 +93,7 @@ pub fn sanitize_style_attribute(style: &str) -> Option<String> {
             if token_loads_remote(&token, &mut parser) {
                 dangerous = true;
             }
-            // Al leer una función se consume su contenido: se copia el texto original.
+            // Reading a function consumes its contents: the original text is copied.
             end = parser.position();
         }
 
@@ -110,7 +110,7 @@ pub fn sanitize_style_attribute(style: &str) -> Option<String> {
     if kept.is_empty() { None } else { Some(kept.join(";")) }
 }
 
-/// `Parser` salta por sí solo el contenido de los bloques en los que no se entra.
+/// `Parser` skips on its own the contents of blocks that are not entered.
 fn skip_declaration(parser: &mut Parser<'_>) {
     while !matches!(parser.next(), Ok(Token::Semicolon) | Err(_)) {}
 }

@@ -36,7 +36,7 @@ impl MailConnector for GmailConnector {
         if !credentials.host.eq_ignore_ascii_case("imap.gmail.com") || credentials.port != 993 {
             return Err(AltrboxError::new(
                 ErrorCode::InvalidInput,
-                "Se requiere imap.gmail.com:993",
+                "imap.gmail.com:993 is required",
             ));
         }
         let config = tls_config()?;
@@ -56,7 +56,7 @@ impl MailConnector for GmailConnector {
 }
 
 pub(crate) fn tls_config() -> Result<ClientConfig> {
-    // La aplicación puede habilitar otro proveedor de rustls en otros módulos.
+    // The app may enable another rustls provider in other modules.
     let provider = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider();
     Ok(ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
@@ -121,7 +121,7 @@ pub(crate) async fn command<T>(
 }
 
 pub(crate) fn network() -> AltrboxError {
-    AltrboxError::new(ErrorCode::Network, "No se pudo completar la comunicación con Gmail")
+    AltrboxError::new(ErrorCode::Network, "Could not communicate with Gmail")
 }
 
 pub(crate) fn classify(error: Error, login: bool) -> AltrboxError {
@@ -131,17 +131,14 @@ pub(crate) fn classify(error: Error, login: bool) -> AltrboxError {
             .iter()
             .any(|marker| response.contains(marker))
         {
-            return AltrboxError::new(
-                ErrorCode::RateLimited,
-                "Gmail limitó temporalmente el acceso",
-            );
+            return AltrboxError::new(ErrorCode::RateLimited, "Gmail temporarily limited access");
         }
         if login && matches!(error, Error::No(_)) {
-            return AltrboxError::new(ErrorCode::AuthFailed, "Gmail rechazó las credenciales");
+            return AltrboxError::new(ErrorCode::AuthFailed, "Gmail rejected the credentials");
         }
     }
     if matches!(error, Error::Validate(_)) {
-        return AltrboxError::new(ErrorCode::InvalidInput, "Texto no válido para IMAP");
+        return AltrboxError::new(ErrorCode::InvalidInput, "Invalid text for IMAP");
     }
     network()
 }

@@ -4,7 +4,7 @@ import { createMockBackend } from "./mockBackend";
 import { errorText, formatSize } from "./format";
 import { COUNT_GAP, Session } from "./session.svelte";
 
-test("la sesión carga cuentas y reacciona a los eventos", async () => {
+test("the session loads accounts and reacts to events", async () => {
   const backend = createMockBackend();
   const session = new Session(backend);
   const stop = await session.start();
@@ -19,7 +19,7 @@ test("la sesión carga cuentas y reacciona a los eventos", async () => {
   expect(session.revision).toBe(before + 1);
 });
 
-test("la papelera simulada oculta, deshace y ejecuta", async () => {
+test("the mock trash hides, undoes and executes", async () => {
   const backend = createMockBackend({ undoMs: 5 });
   const query = {
     accountIds: null, groupBy: "address", inboxOnly: false, category: null, since: null, search: null, suggested: false, sort: "count",
@@ -42,13 +42,13 @@ test("la papelera simulada oculta, deshace y ejecuta", async () => {
   expect(await count()).toBe(total - 1);
 });
 
-test("textos", () => {
+test("texts", () => {
   expect(formatSize(95_400_000)).toBe("95,4 MB");
   expect(errorText({ code: "auth_failed" })).toContain("contraseña");
   expect(errorText(new Error("x"))).toContain("Altrbox");
 });
 
-test("al cambiar el día, «Hoy» pasa al nuevo y se quita lo elegido", () => {
+test('when the day changes, "Today" moves to the new one and the selection is cleared', () => {
   vi.useFakeTimers({ now: new Date(2026, 0, 5, 23, 59) });
   try {
     const session = new Session(createMockBackend());
@@ -68,7 +68,7 @@ test("al cambiar el día, «Hoy» pasa al nuevo y se quita lo elegido", () => {
   }
 });
 
-test("1 día, 3 días y 1 semana cuentan desde ahora y avanzan sin quitar lo elegido", () => {
+test("1 day, 3 days and 1 week count from now and advance without clearing the selection", () => {
   vi.useFakeTimers({ now: new Date(2026, 0, 10, 15, 0) });
   try {
     const session = new Session(createMockBackend());
@@ -95,7 +95,7 @@ test("1 día, 3 días y 1 semana cuentan desde ahora y avanzan sin quitar lo ele
   }
 });
 
-/** Sesión con los recuentos retenidos hasta llamar a su puerta. */
+/** Session with the counts held until their door is knocked on. */
 async function counting() {
   const backend = createMockBackend();
   const real = backend.countMessages;
@@ -110,7 +110,7 @@ async function counting() {
   return { backend, session, stop, requests };
 }
 
-test("los avisos seguidos se juntan y no hay dos recuentos a la vez", async () => {
+test("consecutive notices are merged and there are never two counts at once", async () => {
   vi.useFakeTimers();
   try {
     const { backend, stop, requests } = await counting();
@@ -138,7 +138,7 @@ test("los avisos seguidos se juntan y no hay dos recuentos a la vez", async () =
   }
 });
 
-test("una respuesta de otra vista no se enseña, y cambiar de vista no espera la pausa", async () => {
+test("a response from another view is not shown, and changing view does not wait for the pause", async () => {
   vi.useFakeTimers();
   try {
     const { session, stop, requests } = await counting();
@@ -158,7 +158,7 @@ test("una respuesta de otra vista no se enseña, y cambiar de vista no espera la
   }
 });
 
-test("la pestaña abierta cuenta desde el mismo momento que su lista, y las demás avanzan con la hora", async () => {
+test("the open tab counts from the same moment as its list, and the others advance with time", async () => {
   vi.useFakeTimers({ now: new Date(2026, 0, 10, 15, 0) });
   try {
     const { session, stop, requests } = await counting();

@@ -1,4 +1,4 @@
-//! UTF-7 modificado (RFC 3501, 5.1.3): así viajan los nombres de carpetas y etiquetas.
+//! Modified UTF-7 (RFC 3501, 5.1.3): the wire format of folder and label names.
 
 use base64::{
     Engine,
@@ -33,7 +33,7 @@ pub(crate) fn encode(text: &str) -> String {
     out
 }
 
-/// `None` si está mal codificado.
+/// `None` if badly encoded.
 pub(crate) fn decode(text: &str) -> Option<String> {
     let mut out = String::new();
     let mut rest = text;

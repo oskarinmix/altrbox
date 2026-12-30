@@ -1,4 +1,4 @@
-//! Conector IMAP, SQLite, limpiador de HTML y motor reales contra un Gmail simulado.
+//! Real IMAP connector, SQLite, HTML sanitizer and engine against a simulated Gmail.
 
 use std::{
     collections::BTreeMap,
@@ -28,9 +28,9 @@ struct Gmail {
     unexpected: Vec<String>,
     created: Vec<String>,
     labeled: BTreeMap<u32, String>,
-    /// Corta la conexión después de atender tantas órdenes `UID FETCH`.
+    /// Drops the connection after serving this many `UID FETCH` commands.
     cut_after_fetches: Option<u32>,
-    /// Mueve los correos y corta sin responder.
+    /// Moves the messages and disconnects without replying.
     cut_during_move: bool,
 }
 
@@ -94,7 +94,7 @@ fn fetch(uid: u32, mail: &Mail, items: &str) -> String {
     )
 }
 
-/// Devuelve la respuesta, o `None` para cortar la conexión.
+/// Returns the reply, or `None` to drop the connection.
 fn answer(state: &Shared, command: &str) -> Option<String> {
     let mut state = state.lock().unwrap();
     let words: Vec<_> = command.splitn(5, ' ').collect();
@@ -152,7 +152,7 @@ fn answer(state: &Shared, command: &str) -> Option<String> {
             Some(format!("* SEARCH {}\r\n", found.join(" ")))
         }
         ["UID", "SEARCH", "UID", set, query] => {
-            // Aquí las promociones son los correos de la tienda acabados en 1.
+            // Here the promotions are the shop messages ending in 1.
             let (first, last) = set.split_once(':').unwrap();
             let range = first.parse::<u32>().unwrap()..=last.parse().unwrap();
             let found = state.mails.range(range).filter(|(uid, mail)| {
@@ -269,7 +269,7 @@ async fn until(events: &mut Events, mut done: impl FnMut(&EngineEvent) -> bool) 
         }
     })
     .await
-    .expect("el motor no terminó a tiempo");
+    .expect("the engine did not finish in time");
 }
 
 async fn synced(events: &mut Events) {
@@ -289,7 +289,7 @@ async fn two_accounts_from_scan_to_trash() {
     let folder = tempfile::tempdir().unwrap();
     let secrets = Arc::new(FakeSecrets::default());
     let accounts = [("uno@example.test", &one), ("dos@example.test", &two)];
-    // Un corte en mitad del primer análisis.
+    // A drop halfway through the first scan.
     one.lock().unwrap().cut_after_fetches = Some(1);
     let engine = start(folder.path(), &accounts, &secrets).await;
     let mut events = engine.subscribe();
@@ -302,7 +302,7 @@ async fn two_accounts_from_scan_to_trash() {
     let counts: Vec<_> = page.groups.iter().map(|g| (g.key.as_str(), g.count)).collect();
     assert_eq!(counts, [(SHOP, 930), (BANK, 310)]);
 
-    // Solo la primera cuenta, conservando los tres más nuevos.
+    // Only the first account, keeping the three newest.
     let mut selection = trash(&[SHOP], TrashScope::KeepLatest { count: 3 });
     selection.account_ids = Some(vec![first.id]);
 
@@ -314,7 +314,7 @@ async fn two_accounts_from_scan_to_trash() {
 
     let preview = engine.preview_trash(selection).await.unwrap();
     assert_eq!(preview.total, 897);
-    // Llega un correo nuevo y se corta la conexión justo después del primer MOVE.
+    // A new message arrives and the connection drops right after the first MOVE.
     {
         let mut state = one.lock().unwrap();
         state.cut_during_move = true;
@@ -329,12 +329,12 @@ async fn two_accounts_from_scan_to_trash() {
         let mut moved = state.trash.clone();
         moved.sort_unstable();
         let expected: Vec<_> = (1..=1200).filter(|uid| uid % 4 != 0).take(897).collect();
-        assert!(moved == expected, "se movieron otros correos");
+        assert!(moved == expected, "other messages were moved");
         assert!(state.mails.contains_key(&5000));
     }
     assert!(two.lock().unwrap().trash.is_empty());
 
-    // Lectura: se limpia el HTML y se marca como leído en Gmail.
+    // Reading: the HTML is sanitized and it is marked as read in Gmail.
     let messages = engine
         .list_messages(MessageQuery {
             account_ids: None,
@@ -390,7 +390,7 @@ async fn restart_keeps_progress_and_asks_about_waiting_operations() {
     engine.shutdown().await;
 }
 
-/// Mide solo el trabajo local. El tiempo real depende de Gmail.
+/// Measures only local work. Real time depends on Gmail.
 #[tokio::test(flavor = "multi_thread")]
 async fn scans_a_large_mailbox() {
     let mailbox = gmail(50_000);
@@ -401,10 +401,10 @@ async fn scans_a_large_mailbox() {
     let begin = Instant::now();
     engine.add_account("uno@example.test", Secret::new("clave")).await.unwrap();
     synced(&mut events).await;
-    println!("50.000 correos en {:?}", begin.elapsed());
+    println!("50,000 messages in {:?}", begin.elapsed());
     let begin = Instant::now();
     let page = engine.list_senders(senders(GroupBy::Address)).await.unwrap();
-    println!("lista de remitentes en {:?}", begin.elapsed());
+    println!("sender list in {:?}", begin.elapsed());
     assert_eq!(page.total_messages, 50_000);
     engine.shutdown().await;
 }
@@ -424,7 +424,7 @@ async fn labels_what_is_found_or_everything_else() {
     let page = engine.list_senders(query).await.unwrap();
     assert_eq!((page.total_groups, page.total_messages), (1, 120));
 
-    // Asuntos «Aviso N»: todo lo de la tienda que no lleva un 7.
+    // Subjects "Aviso N": everything from the shop without a 7.
     let mut request = MessageSelection {
         account_ids: None,
         inbox_only: false,

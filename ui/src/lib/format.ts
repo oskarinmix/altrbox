@@ -15,14 +15,14 @@ export function formatSize(bytes: number): string {
 export const emailCount = (value: number): string =>
   `${formatCount(value)} ${value === 1 ? t("email", "correo") : t("emails", "correos")}`;
 
-/** "26 dic" o "Dec 26" este año; con el año en otros. */
+/** "26 dic" or "Dec 26" this year; with the year otherwise. */
 export function formatDate(seconds: number, now = new Date()): string {
   const date = new Date(seconds * 1000);
   const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
   return date.toLocaleDateString(locale.current, { day: "numeric", month: "short", year });
 }
 
-/** "09:05" o "9:05 AM" */
+/** "09:05" or "9:05 AM" */
 export const formatTime = (seconds: number): string =>
   new Date(seconds * 1000).toLocaleTimeString(locale.current, {
     hour: locale.current === "es" ? "2-digit" : "numeric",
@@ -37,7 +37,7 @@ const CATEGORIES: Record<Category, [en: string, es: string]> = {
   forums: ["Forums", "Foros"],
 };
 export const categories = Object.keys(CATEGORIES) as Category[];
-/** Con los nombres que usa Gmail. */
+/** With the names Gmail uses. */
 export const categoryName = (category: Category): string => t(...CATEGORIES[category]);
 
 const PERIODS: Record<Period, { tab: [en: string, es: string]; title: [en: string, es: string] }> = {

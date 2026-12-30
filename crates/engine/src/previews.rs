@@ -20,7 +20,7 @@ pub(super) struct FrozenTrash {
 }
 
 fn expired() -> AltrboxError {
-    error(ErrorCode::PreviewExpired, "La vista previa caducó o ya se usó")
+    error(ErrorCode::PreviewExpired, "The preview expired or was already used")
 }
 
 impl Engine {
@@ -90,12 +90,12 @@ impl Engine {
             .get(preview_id)
             .filter(|entry| entry.deadline > now)
             .ok_or_else(expired)?;
-        // Sin aceptarlos se conservan; si no hay otros, no queda nada que mandar.
+        // Unless accepted they are kept; if there are no others, nothing is left to send.
         let excluded = if accept_transactional { 0 } else { entry.payload.transactional.len() };
         if excluded > 0 && excluded == entry.payload.ids.len() {
             return Err(error(
                 ErrorCode::ConfirmationRequired,
-                "Todos los correos parecen recibos, pedidos o códigos",
+                "All messages look like receipts, orders or codes",
             ));
         }
         let mut frozen = previews.trash.remove(preview_id).ok_or_else(expired)?.payload;
@@ -103,7 +103,7 @@ impl Engine {
             frozen.ids.retain(|id| !frozen.transactional.contains(id));
         }
         if frozen.ids.is_empty() {
-            return Err(error(ErrorCode::InvalidInput, "La selección está vacía"));
+            return Err(error(ErrorCode::InvalidInput, "The selection is empty"));
         }
         let created_at = self.inner.deps.clock.now();
         let delay = self.inner.config.undo;

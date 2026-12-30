@@ -1,4 +1,4 @@
-<!-- La lista de reglas de Ajustes. -->
+<!-- The list of rules in Settings. -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import type { Rule } from "../lib/api";
@@ -15,7 +15,7 @@
   let failure = $state<string | null>(null);
   let notice = $state<string | null>(null);
   let busy = $state(false);
-  /** `null`: cerrado; `rule: null`: una nueva. */
+  /** `null`: closed; `rule: null`: a new one. */
   let editing = $state.raw<{ rule: Rule | null } | null>(null);
   let deleting = $state<number | null>(null);
   let section: HTMLElement;
@@ -83,7 +83,7 @@
         {const sentence = $derived(ruleSentence(rule))}
         <li>
           {#if deleting === rule.id}
-            <!-- Escape cancela el borrado, no cierra Ajustes. -->
+            <!-- Escape cancels the deletion, it does not close Settings. -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="confirm" onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); cancel(rule.id); } }}>
               <span>{t("Delete this rule? Emails already changed stay as they are.", "¿Borrar esta regla? Lo que ya se hizo se queda como está.")} <span class="muted">{sentence}</span></span>

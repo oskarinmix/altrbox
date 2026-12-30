@@ -26,7 +26,7 @@ const drafts = (backend: ReturnType<typeof createMockBackend>) =>
 const senders = () => screen.getByRole("textbox", { name: "Remitentes" });
 const save = () => screen.getByRole("button", { name: /^Guardar/ });
 
-test("pega varios dominios y etiqueta, sin aplicar a lo que ya hay", async () => {
+test("pastes several domains and a label, without applying to existing emails", async () => {
   const { backend, onclose, user } = open();
   await user.type(senders(), "banco.example, red.example\ntienda.example");
   await user.type(screen.getByRole("combobox", { name: "Poner etiqueta" }), "Bancos");
@@ -41,7 +41,7 @@ test("pega varios dominios y etiqueta, sin aplicar a lo que ya hay", async () =>
   expect(called(backend, "applyRule")).toHaveLength(0);
 });
 
-test("explica junto al campo lo que no vale", async () => {
+test("explains next to the field what is not valid", async () => {
   const { user } = open();
   await user.type(senders(), "banco");
   expect(await screen.findByText(/No es un remitente: banco/)).not.toHaveAttribute("role");
@@ -53,7 +53,7 @@ test("explica junto al campo lo que no vale", async () => {
   await screen.findByText(/alcanzaría a casi todo/);
 });
 
-test("si aplicar falla, la regla queda guardada y reintentar no la duplica", async () => {
+test("if applying fails, the rule stays saved and retrying does not duplicate it", async () => {
   const backend = createMockBackend();
   backend.failNext("applyRule", "network");
   const { onclose, user } = open({ senders: [NEWS] }, backend);
@@ -68,7 +68,7 @@ test("si aplicar falla, la regla queda guardada y reintentar no la duplica", asy
   expect([first![0], second![0]]).toEqual([null, (await backend.listRules())[0]!.id]);
 });
 
-test("añade remitentes a una regla que ya existe", async () => {
+test("adds senders to an existing rule", async () => {
   const backend = createMockBackend();
   const rule = await backend.saveRule(null, {
     enabled: true, senders: ["banco.example"], search: null,
@@ -82,7 +82,7 @@ test("añade remitentes a una regla que ya existe", async () => {
   expect(await backend.listRules()).toMatchObject([{ id: rule.id, senders: ["banco.example", "otrobanco.example"] }]);
 });
 
-test("una vista previa vieja no pisa a la nueva", async () => {
+test("an old preview does not overwrite the new one", async () => {
   const backend = createMockBackend();
   const real = backend.previewRule;
   let release = () => {};
@@ -106,7 +106,7 @@ async function panel(focus: string, backend = createMockBackend()) {
   return { backend, session, user: userEvent.setup() };
 }
 
-test("bloquear manda también lo que hay y conserva recibos solo si se pide", async () => {
+test("blocking also sends existing emails and keeps receipts only if asked", async () => {
   const { backend, user } = await panel(NEWS);
   await user.click(screen.getByRole("button", { name: "Bloquear" }));
   const dialog = within(screen.getByRole("dialog", { name: "Bloquear" }));
@@ -118,7 +118,7 @@ test("bloquear manda también lo que hay y conserva recibos solo si se pide", as
   expect(called(backend, "applyRule")).toHaveLength(1);
 });
 
-test("la regla se abre con el filtro escrito", async () => {
+test("the rule opens with the typed filter", async () => {
   const { user } = await panel(NEWS);
   await user.selectOptions(screen.getByRole("combobox", { name: "Cómo buscar" }), "No contiene");
   await user.type(screen.getByRole("searchbox"), "oferta");
@@ -130,13 +130,13 @@ test("la regla se abre con el filtro escrito", async () => {
   expect(dialog.getByRole("combobox", { name: "Condición del texto" })).toHaveDisplayValue("No contiene");
 });
 
-test("sin remitente conocido no se ofrece bloquear", async () => {
+test("without a known sender blocking is not offered", async () => {
   await panel("");
   expect(screen.queryByRole("button", { name: "Bloquear" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Regla" })).not.toBeInTheDocument();
 });
 
-test("archivar se puede deshacer desde el aviso", async () => {
+test("archiving can be undone from the notice", async () => {
   const { backend, user } = await panel(NEWS);
   await user.click(screen.getByRole("button", { name: "Archivar" }));
   await screen.findByText("24 correos archivados.");
@@ -149,7 +149,7 @@ test("archivar se puede deshacer desde el aviso", async () => {
   expect((undone![0] as MessageSelection).inboxOnly).toBe(false);
 });
 
-test("en Ajustes se desactiva, se borra con confirmación y se desbloquea", async () => {
+test("in Settings it is disabled, deleted with confirmation and unblocked", async () => {
   const backend = createMockBackend();
   await backend.saveRule(null, { enabled: true, senders: ["banco.example"], search: null, action: { type: "organize", label: "Bancos", archive: true, markSeen: false } });
   await backend.saveRule(null, { enabled: true, senders: [NEWS], search: null, action: { type: "trash", keepTransactional: false } });
@@ -166,10 +166,10 @@ test("en Ajustes se desactiva, se borra con confirmación y se desbloquea", asyn
   await waitFor(async () => expect(await backend.listRules()).toHaveLength(0));
 });
 
-test("«Marcar todos» lleva a la regla también los remitentes que aún no se han cargado", async () => {
+test('"Select all" also takes into the rule the senders not loaded yet', async () => {
   const backend = createMockBackend();
   const real = backend.listMessages;
-  // Más de una página, con un remitente que solo aparece en la segunda.
+  // More than one page, with a sender that only appears on the second.
   backend.listMessages = async (query) => {
     const [row] = (await real({ ...query, offset: 0, limit: 1 })).messages;
     const all = Array.from({ length: 150 }, (_, n) => ({

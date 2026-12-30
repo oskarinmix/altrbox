@@ -1,8 +1,8 @@
-// Solo para pruebas.
+// Tests only.
 import type { SenderGroup, SenderQuery } from "../lib/api";
 import type { MockBackend } from "../lib/mockBackend";
 
-/** jsdom no implementa la apertura modal de `<dialog>`. */
+/** jsdom does not implement modal opening of `<dialog>`. */
 export function stubDialog(): void {
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute("open", "");
@@ -17,7 +17,7 @@ export async function groups(backend: MockBackend, over: Partial<SenderQuery> = 
   return page.groups;
 }
 
-/** Retiene las respuestas para soltarlas en el orden que quiera la prueba. */
+/** Holds the responses to release them in whatever order the test wants. */
 export function hold<M extends "listMessages" | "previewTrash" | "openMessage">(backend: MockBackend, method: M) {
   const real = backend[method] as (arg: never) => Promise<unknown>;
   const pending: (() => Promise<void>)[] = [];

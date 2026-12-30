@@ -17,7 +17,7 @@ function message(id: number, address: string, extra: Partial<MessageRow> = {}): 
   };
 }
 
-/** `count` remitentes de un correo, ordenables por nombre. */
+/** `count` senders with one email each, sortable by name. */
 const many = (count: number) =>
   Array.from({ length: count }, (_, i) => message(i + 1, `r${String(i).padStart(5, "0")}@x.test`));
 
@@ -43,7 +43,7 @@ function scrollTo(top: number) {
   return fireEvent.scroll(list());
 }
 
-test("muestra los datos de cada remitente y nada marcado", async () => {
+test("shows each sender's data and nothing selected", async () => {
   const backend = createMockBackend({
     messages: [
       message(1, "a@banco.test", { name: "Mi Banco", transactional: true, seen: false, size: 2_000_000 }),
@@ -74,7 +74,7 @@ test("muestra los datos de cada remitente y nada marcado", async () => {
   expect(session.focused).toBeNull();
 });
 
-test("la búsqueda espera 200 ms", async () => {
+test("search waits 200 ms", async () => {
   const { backend } = await setup();
   await found("news@tienda.example");
   const before = queries(backend).length;
@@ -92,7 +92,7 @@ test("la búsqueda espera 200 ms", async () => {
   await waitFor(() => expect(addresses()).toEqual(["alertas@banco.example"]));
 });
 
-test("agrupación, orden, dirección y solo recibidos van en la consulta", async () => {
+test("grouping, sort, direction and inbox-only go into the query", async () => {
   const { backend, session, user } = await setup();
   await found("news@tienda.example");
   expect(queries(backend).at(-1)).toMatchObject({
@@ -110,7 +110,7 @@ test("agrupación, orden, dirección y solo recibidos van en la consulta", async
   await found("2 direcciones");
 });
 
-test("la fila enfoca, la casilla marca, y se marcan o quitan todos", async () => {
+test("the row focuses, the checkbox selects, and all can be selected or cleared", async () => {
   const { session, user } = await setup();
   await found("news@tienda.example");
   await user.click(open("news@tienda.example"));
@@ -127,7 +127,7 @@ test("la fila enfoca, la casilla marca, y se marcan o quitan todos", async () =>
   expect(box("avisos@red.example")).not.toBeChecked();
 });
 
-test("protege y deja de proteger todas las direcciones del grupo", async () => {
+test("protects and unprotects every address in the group", async () => {
   const { backend, session, user } = await setup();
   session.groupBy = "domain";
   await found("2 direcciones");
@@ -141,7 +141,7 @@ test("protege y deja de proteger todas las direcciones del grupo", async () => {
   await waitFor(() => expect(button()).toHaveAccessibleName(/^Proteger/));
 });
 
-test("pide páginas de 100 al acercarse al final y solo dibuja las visibles", async () => {
+test("asks for pages of 100 near the end and draws only visible rows", async () => {
   const { backend } = await setup(createMockBackend({ messages: many(3000) }));
   await found("r00000@x.test");
   expect(queries(backend)).toHaveLength(1);
@@ -153,7 +153,7 @@ test("pide páginas de 100 al acercarse al final y solo dibuja las visibles", as
   expect(screen.queryByText("r00000@x.test")).not.toBeInTheDocument();
 });
 
-test("mantiene selección y posición al refrescar", async () => {
+test("keeps selection and position on refresh", async () => {
   const messages = many(300);
   const backend = createMockBackend({ messages });
   const { session, user } = await setup(backend);
@@ -163,7 +163,7 @@ test("mantiene selección y posición al refrescar", async () => {
   await user.click(box("r00095@x.test"));
   await user.click(open("r00096@x.test"));
   await user.click(box("r00097@x.test"));
-  // Llega otro correo de r00095 y desaparece r00097.
+  // Another email from r00095 arrives and r00097 goes away.
   messages.push(message(1000, "r00095@x.test"));
   messages.splice(messages.findIndex((m) => m.address === "r00097@x.test"), 1);
   await backend.removeAccount(99); // emite sendersChanged
@@ -174,7 +174,7 @@ test("mantiene selección y posición al refrescar", async () => {
   expect(list().scrollTop).toBe(90 * 48);
 });
 
-test("al refrescar conserva lo marcado fuera de la búsqueda y quita lo que ya no existe", async () => {
+test("on refresh keeps selections outside the search and drops what no longer exists", async () => {
   const messages = many(3);
   const backend = createMockBackend({ messages });
   const { session, user } = await setup(backend);
@@ -188,7 +188,7 @@ test("al refrescar conserva lo marcado fuera de la búsqueda y quita lo que ya n
   await waitFor(() => expect(keys(session)).toEqual(["r00000@x.test"]));
 });
 
-test("cambiar cuenta, agrupación o solo recibidos limpia la selección", async () => {
+test("changing account, grouping or inbox-only clears the selection", async () => {
   const { session, user } = await setup();
   const mark = async () => {
     await found("avisos@red.example");
@@ -212,7 +212,7 @@ test("cambiar cuenta, agrupación o solo recibidos limpia la selección", async 
   await cleared();
 });
 
-test("una respuesta atrasada no pisa a la última", async () => {
+test("a late response does not overwrite the latest one", async () => {
   const backend = createMockBackend();
   const real = backend.listSenders;
   const gates: (() => void)[] = [];
@@ -229,7 +229,7 @@ test("una respuesta atrasada no pisa a la última", async () => {
   expect(addresses()).toEqual(["alertas@banco.example"]);
 });
 
-test("avisos seguidos no encadenan peticiones ni impiden pintar", async () => {
+test("back-to-back events do not chain requests or block painting", async () => {
   const backend = createMockBackend();
   const real = backend.listSenders;
   const gates: (() => void)[] = [];
@@ -247,7 +247,7 @@ test("avisos seguidos no encadenan peticiones ni impiden pintar", async () => {
   await waitFor(() => expect(gates).toHaveLength(2));
 });
 
-test("estados: cargando, vacío y sin resultados", async () => {
+test("states: loading, empty and no results", async () => {
   const { user } = await setup(createMockBackend({ messages: [] }));
   expect(screen.getByRole("status")).toHaveTextContent("Cargando");
   await screen.findByText("Todavía no hay remitentes.");
@@ -255,7 +255,7 @@ test("estados: cargando, vacío y sin resultados", async () => {
   await screen.findByText("Ningún remitente coincide con la búsqueda.");
 });
 
-test("el error se puede reintentar", async () => {
+test("the error can be retried", async () => {
   const backend = createMockBackend();
   backend.failNext("listSenders", "network");
   const { user } = await setup(backend);
@@ -265,7 +265,7 @@ test("el error se puede reintentar", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-test("se usa con el teclado", async () => {
+test("works with the keyboard", async () => {
   const { session, user } = await setup(createMockBackend({ messages: many(200) }));
   await user.selectOptions(screen.getByRole("combobox", { name: "Orden" }), "name");
   await user.click(screen.getByRole("button", { name: /^Descendente/ }));
@@ -285,7 +285,7 @@ test("se usa con el teclado", async () => {
   await waitFor(() => expect(open("r00000@x.test")).toHaveFocus());
 });
 
-test("al final de la lista, pide lo que aparece al refrescar", async () => {
+test("at the end of the list, asks for what appears on refresh", async () => {
   const messages = many(100);
   const backend = createMockBackend({ messages });
   await setup(backend);
@@ -308,12 +308,12 @@ const shop = () => [
 const expander = () => screen.getByRole("button", { name: "Direcciones de tienda.test" });
 const mark = (name: RegExp) => screen.getByRole("checkbox", { name });
 
-test("un dominio despliega sus direcciones", async () => {
+test("a domain expands into its addresses", async () => {
   const { session, user } = await setup(createMockBackend({ messages: shop() }));
   await found("info@tienda.test");
   await user.click(screen.getByRole("radio", { name: "Dominio" }));
   await found("3 direcciones");
-  // Con una sola dirección no hay nada que desplegar.
+  // With a single address there is nothing to expand.
   expect(screen.getAllByRole("button", { name: /^Direcciones de/ })).toHaveLength(1);
   expect(screen.queryByText("info@tienda.test")).not.toBeInTheDocument();
   await user.click(expander());
@@ -334,7 +334,7 @@ test("un dominio despliega sus direcciones", async () => {
   expect(await screen.findByText("info@tienda.test")).toBeInTheDocument();
 });
 
-test("dominio y direcciones se marcan sin contarse dos veces", async () => {
+test("domain and addresses are selected without counting twice", async () => {
   const { session, user } = await setup(createMockBackend({ messages: shop() }));
   await found("info@tienda.test");
   await user.click(screen.getByRole("radio", { name: "Dominio" }));
@@ -344,18 +344,18 @@ test("dominio y direcciones se marcan sin contarse dos veces", async () => {
   await user.click(mark(/^Marcar info@/));
   expect(keys(session)).toEqual(["info@tienda.test"]);
   expect(domain().indeterminate).toBe(true);
-  // Marcar el dominio sustituye a sus direcciones.
+  // Selecting the domain replaces its addresses.
   await user.click(domain());
   expect(keys(session)).toEqual(["tienda.test"]);
   expect(domain()).toBeChecked();
   expect(domain().indeterminate).toBe(false);
   expect(mark(/^Marcar alertas@/)).toBeChecked();
-  // Quitar una dirección deja las demás.
+  // Removing one address leaves the others.
   await user.click(mark(/^Marcar pedidos@/));
   expect(keys(session)).toEqual(["alertas@tienda.test", "info@tienda.test"]);
   await user.click(mark(/^Marcar pedidos@/));
   expect(keys(session)).toEqual(["tienda.test"]);
-  // Al mezclar niveles, todo va por dirección.
+  // When levels are mixed, everything goes by address.
   await user.click(mark(/^Marcar info@/));
   await user.click(mark(/^Marcar banco.test/));
   expect(session.sendersOf(session.selected)).toEqual({
@@ -366,7 +366,7 @@ test("dominio y direcciones se marcan sin contarse dos veces", async () => {
   expect(session.sendersOf(session.selected).groupBy).toBe("domain");
 });
 
-test("al refrescar conserva la dirección marcada aunque el dominio se quede solo con ella", async () => {
+test("on refresh keeps the selected address even if it is the domain's only one", async () => {
   const messages = shop();
   const { session, user } = await setup(createMockBackend({ messages }));
   await found("info@tienda.test");
@@ -384,7 +384,7 @@ test("al refrescar conserva la dirección marcada aunque el dominio se quede sol
   expect(session.sendersOf(session.selected)).toEqual({ groupBy: "domain", keys: ["tienda.test"] });
 });
 
-test("«Hoy» pide solo lo recibido desde medianoche y limpia la selección", async () => {
+test("\"Today\" asks only for mail since midnight and clears the selection", async () => {
   const now = Math.floor(Date.now() / 1000);
   const midnight = new Date().setHours(0, 0, 0, 0) / 1000;
   const { backend, session, user } = await setup(createMockBackend({
@@ -409,7 +409,7 @@ test("«Hoy» pide solo lo recibido desde medianoche y limpia la selección", as
   expect(queries(backend).at(-1)).toMatchObject({ inboxOnly: false, since: null });
 });
 
-test("lo fijado sube arriba, con cualquier orden", async () => {
+test("pinned senders go to the top in any order", async () => {
   const { backend, user } = await setup(createMockBackend({ messages: shop() }));
   await found("luis@gmail.com");
   const pin = (address: string) => within(row(address)).getByRole("button", { name: /fijar/i });
@@ -424,7 +424,7 @@ test("lo fijado sube arriba, con cualquier orden", async () => {
   await waitFor(() => expect(addresses()[0]).toBe("hola@banco.test"));
 });
 
-test("la categoría filtra los grupos, también por dominio y en «Hoy», y quita lo marcado", async () => {
+test("the category filters groups, also by domain and in \"Today\", and clears the selection", async () => {
   const { backend, session, user } = await setup();
   await found("news@tienda.example");
   await user.click(screen.getByRole("checkbox", { name: /^Marcar .*alertas@banco.example/ }));
@@ -442,20 +442,20 @@ test("la categoría filtra los grupos, también por dominio y en «Hoy», y quit
   await waitFor(() => expect(queries(backend).at(-1)).toMatchObject({ category: null, inboxOnly: true }));
 });
 
-test("cada categoría dice cuántos correos se verían al elegirla", async () => {
+test("each category says how many emails it would show", async () => {
   const { session, user } = await setup();
   const chip = (name: RegExp) => screen.getByRole("radio", { name });
   await waitFor(() => expect(chip(/^Todas/)).toHaveAccessibleName("Todas 270"));
   expect(chip(/^Promociones/)).toHaveAccessibleName("Promociones 150");
   expect(chip(/^Foros/)).toHaveAccessibleName("Foros 0");
-  // Elegir una no cambia los números de las demás.
+  // Choosing one does not change the other numbers.
   await user.click(chip(/^Promociones/));
   expect(chip(/^Todas/)).toHaveAccessibleName("Todas 270");
   session.inboxOnly = true;
   await waitFor(() => expect(chip(/^Promociones/)).toHaveAccessibleName("Promociones 120"));
 });
 
-/** `count` correos de una dirección; los `opened` primeros, abiertos. */
+/** `count` emails from one address; the first `opened` are opened. */
 const from = (address: string, count: number, opened = 0, first = 1) =>
   Array.from({ length: count }, (_, i) => message(first + i, address, { seen: i < opened }));
 const ignored = () => [
@@ -466,7 +466,7 @@ const ignored = () => [
 ];
 const rarely = () => screen.getByRole("checkbox", { name: "Casi nunca los abres" });
 
-test("«Casi nunca los abres» deja solo esos, lo explica y quita las marcas", async () => {
+test("\"Rarely opened\" keeps only those, explains it and clears the selection", async () => {
   const { backend, session, user } = await setup(createMockBackend({ messages: ignored() }));
   await found("abre@z.test");
   await user.click(box("abre@z.test"));
@@ -483,14 +483,14 @@ test("«Casi nunca los abres» deja solo esos, lo explica y quita las marcas", a
   expect(queries(backend).at(-1)).toMatchObject({ suggested: false });
 });
 
-test("sin ninguno que casi nunca se abra, lo dice", async () => {
+test("says so when no sender is rarely opened", async () => {
   const { user } = await setup(createMockBackend({ messages: from("abre@z.test", 10, 10) }));
   await found("abre@z.test");
   await user.click(rarely());
   await screen.findByText(/aquí no hay remitentes que casi nunca abras/);
 });
 
-test("en las sugerencias, abrir correos quita la marca pero no cierra al remitente", async () => {
+test("in suggestions, opening emails drops the mark but does not close the sender", async () => {
   const messages = ignored();
   const { session, user } = await setup(createMockBackend({ messages }));
   await user.click(rarely());
@@ -506,7 +506,7 @@ test("en las sugerencias, abrir correos quita la marca pero no cierra al remiten
   expect(session.focused).toMatchObject({ key: "nunca@x.test", unread: 0 });
 });
 
-test("en las sugerencias, lo marcado fuera de la búsqueda se conserva si sigue en ellas", async () => {
+test("in suggestions, selections outside the search stay while still suggested", async () => {
   const { session, user } = await setup(createMockBackend({ messages: ignored() }));
   await user.click(rarely());
   await waitFor(() => expect(addresses()).toHaveLength(2));

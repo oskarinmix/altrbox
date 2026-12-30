@@ -1,4 +1,4 @@
-// Solo para pruebas: monta un componente con su sesión y completa `<dialog>` en jsdom.
+// Tests only: mounts a component with its session and fills in `<dialog>` for jsdom.
 import { render } from "@testing-library/svelte";
 import type { Component } from "svelte";
 import { createMockBackend, type MockBackend } from "../lib/mockBackend";

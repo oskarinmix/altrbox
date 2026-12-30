@@ -9,12 +9,12 @@
   import SenderRow from "./SenderRow.svelte";
 
   const PAGE = 100;
-  /** Alto de fila; debe coincidir con el de `SenderRow`. */
+  /** Row height; must match the one in `SenderRow`. */
   const ROW = 48;
   const OVERSCAN = 6;
-  /** Filas antes del final a partir de las que se pide la página siguiente. */
+  /** Rows before the end at which the next page is requested. */
   const NEAR = 20;
-  /** Alto supuesto mientras no se conoce el real. */
+  /** Assumed height until the real one is known. */
   const HEIGHT = 600;
 
   const session = useSession();
@@ -23,13 +23,13 @@
   let search = $state("");
   let sort = $state<SenderSort>("count");
   let descending = $state(true);
-  /** Solo los que casi nunca se abren. */
+  /** Only those rarely opened. */
   let suggested = $state(false);
 
   let groups = $state.raw<SenderGroup[]>([]);
   let totalGroups = $state(0);
   let totalMessages = $state(0);
-  /** Ya hay respuesta para la consulta de la vista actual. */
+  /** The current view's query has an answer. */
   let loaded = $state(false);
   let failure = $state<string | null>(null);
 
@@ -37,15 +37,15 @@
   let scrollTop = $state(0);
   let height = $state(HEIGHT);
 
-  /** Solo se aplica la respuesta de la petición con el número actual. */
+  /** Only the response to the request with the current number applies. */
   let sequence = 0;
   let running: "query" | "more" | "refresh" | null = null;
-  /** Hubo cambios en el buzón que aún no se han vuelto a pedir. */
+  /** The mailbox changed and it has not been requested again yet. */
   let stale = false;
 
-  /** Dominios con sus direcciones a la vista. */
+  /** Domains with their addresses showing. */
   const expanded = new SvelteSet<string>();
-  /** Filas de la lista: cada grupo y, si está desplegado, sus direcciones. */
+  /** List rows: each group and, if expanded, its addresses. */
   const entries = $derived(groups.flatMap((g): SenderEntry[] => (expanded.has(g.key) ? [g, ...nested(g)] : [g])));
 
   const marked = $derived(new Set(session.selected.map((g) => g.key)));
@@ -67,7 +67,7 @@
     limit,
   });
 
-  /** Quita repetidos: el buzón puede moverse entre dos páginas. */
+  /** Drops duplicates: the mailbox can shift between two pages. */
   const unique = <T extends SenderGroup>(list: T[]) => [...new Map(list.map((g) => [g.key, g])).values()];
 
   function nested(group: SenderGroup): SenderEntry[] {
@@ -75,7 +75,7 @@
   }
 
   async function load(kind: "query" | "more" | "refresh") {
-    // Una petición reemplazada deja pendiente su refresco.
+    // A replaced request leaves its refresh pending.
     if (running === "refresh") stale = true;
     if (kind === "refresh") stale = false;
     const current = ++sequence;
@@ -91,7 +91,7 @@
       const rows = unique(results.flatMap((page) => page.groups));
       if (kind === "more") {
         const next = unique([...groups, ...rows]);
-        // Sin filas nuevas no se reasigna, para no pedir la misma página sin fin.
+        // Without new rows, do not reassign, to avoid requesting the same page forever.
         if (next.length > groups.length) groups = next;
       } else {
         groups = rows;
@@ -108,7 +108,7 @@
     if (current !== sequence) return;
     running = null;
     if (stale && !failure) void load("refresh");
-    // El efecto de la lista ya se ejecutó mientras el refresco seguía en curso.
+    // The list effect already ran while the refresh was still in flight.
     else if (kind === "refresh") loadMore();
   }
 
@@ -116,19 +116,19 @@
     if (!running && !failure && nearEnd && groups.length > 0 && groups.length < totalGroups) void load("more");
   }
 
-  /** Los remitentes de `wanted` que siguen existiendo; `null` si la petición quedó vieja. */
+  /** The `wanted` senders that still exist; `null` if the request went stale. */
   async function find(rows: SenderGroup[], wanted: string[], query: SenderQuery, more: boolean, current: number) {
     const fresh = new Map<string, SenderEntry>();
     const add = (group: SenderGroup) => {
       if (fresh.has(group.key)) return;
       fresh.set(group.key, group);
       for (const child of nested(group)) fresh.set(child.key, child);
-      // Si al dominio le queda una sola dirección, ya no se despliega: la sustituye el dominio.
+      // A domain left with one address no longer expands: the domain replaces it.
       if (group.addresses.length === 1 && !fresh.has(group.addresses[0]!)) fresh.set(group.addresses[0]!, group);
     };
     rows.forEach(add);
     const missing = () => wanted.some((key) => !fresh.has(key));
-    // Puede que sigan existiendo fuera de la búsqueda o de las páginas cargadas.
+    // They may still exist outside the search or the loaded pages.
     if (more && missing()) {
       let offset = 0;
       let total = 1;
@@ -144,15 +144,15 @@
     return fresh;
   }
 
-  /** Actualiza marcados y enfocado; quita los que ya no existen. */
+  /** Updates selected and focused; drops those that no longer exist. */
   async function reconcile(rows: SenderGroup[], current: number) {
     const chosen = [...session.selected, ...(session.focused ? [session.focused] : [])];
     const wanted = new Set(chosen.map((g) => g.key));
     const everything = request(0, 100_000, "");
     const fresh = await find(rows, [...wanted], everything, search !== "" || rows.length < totalGroups, current);
     if (!fresh) return;
-    // Abrir un correo puede sacar al remitente de las sugerencias: se sigue viendo mientras exista.
-    // Las marcas no se conservan, para no actuar sobre filas que ya no se ven.
+    // Opening an email can take the sender out of suggestions: keep showing it while it exists.
+    // Selections are not kept, to avoid acting on rows no longer visible.
     let focused = fresh;
     const key = session.focused?.key;
     if (everything.suggested && key !== undefined && !fresh.has(key)) {
@@ -162,7 +162,7 @@
     }
     const update = (group: SenderEntry, from: Map<string, SenderEntry>): SenderEntry[] => {
       const found = from.get(group.key);
-      // Lo marcado durante la consulta se deja como está.
+      // Whatever was selected during the query stays as it is.
       return found ? [found] : wanted.has(group.key) ? [] : [group];
     };
     session.selected = unique(session.selected.flatMap((group) => update(group, fresh)));
@@ -184,11 +184,11 @@
   let view: string | null = null;
   $effect(() => {
     const next = JSON.stringify([session.view, session.groupBy, suggested]);
-    // Leídos aquí para que cambiarlos repita la consulta.
+    // Read here so that changing them reruns the query.
     void [search, sort, descending];
     untrack(() => {
       if (view !== next) {
-        // Las claves de otra vista no significan lo mismo.
+        // Keys from another view do not mean the same.
         if (view !== null) session.clearSelection();
         view = next;
         groups = [];
@@ -207,7 +207,7 @@
     untrack(refresh);
   });
 
-  /** Si ya hay una petición en curso, el refresco va detrás de ella. */
+  /** If a request is in flight, the refresh goes after it. */
   function refresh() {
     stale = true;
     if (!running) void load("refresh");
@@ -243,7 +243,7 @@
     }
     const siblings = nested(domain).filter((g) => g.key !== entry.key);
     if (marked.has(domain.key))
-      // El dominio deja de estar entero: quedan marcadas sus demás direcciones.
+      // The domain is no longer whole: its other addresses stay selected.
       session.selected = [...others.filter((g) => g.key !== domain.key), ...siblings];
     else if (marked.has(entry.key)) session.selected = others;
     else if (siblings.every((g) => marked.has(g.key)))
@@ -290,13 +290,13 @@
       return expand(entry.key, event.key === "ArrowRight");
     }
     const steps: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: last };
-    // Desde una dirección, a su dominio.
+    // From an address, to its domain.
     if (entry.parent !== undefined) steps.ArrowLeft = entries.findIndex((g) => g.key === entry.parent);
     const step = steps[event.key];
     if (step === undefined || !viewport) return;
     event.preventDefault();
     const target = Math.max(0, Math.min(step, last));
-    // Primero se desplaza, para que la fila de destino esté dibujada.
+    // Scroll first, so the target row is drawn.
     const top = target * ROW;
     if (top < viewport.scrollTop) viewport.scrollTop = top;
     else if (top + ROW > viewport.scrollTop + height) viewport.scrollTop = top + ROW - height;
@@ -426,14 +426,17 @@
   .ascending :global(svg) { transform: rotate(180deg); }
   .segments { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .segments label { min-height: 28px; padding: 0 12px; cursor: pointer; }
-  .segments label:has(:checked) { background: var(--selected); font-weight: 600; }
+  .segments label:has(:checked) { background: var(--fill); color: var(--on-fill); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
   .segments label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* Inside the lime fill, a lime ring would not be seen. */
+  .segments label:has(:checked:focus-visible) { outline-color: var(--on-fill); }
   .chips { flex-wrap: wrap; gap: 4px; }
   .chips legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .count { font-size: 12px; font-weight: 400; }
   .hint { margin: 0; font-size: 12px; }
   .chips label { min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 14px; cursor: pointer; }
-  .chips label:has(:checked) { background: var(--selected); border-color: var(--accent); font-weight: 600; }
+  .chips label:has(:checked) { background: var(--fill); border-color: var(--accent); color: var(--on-fill); font-weight: 700; }
+  .chips label:has(:checked) .count { color: var(--on-fill); }
   .chips label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .chips input, .segments input { position: absolute; opacity: 0; pointer-events: none; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Falla si el código de producción usa EXPUNGE o \\Deleted fuera de comentarios."""
+"""Fail if production code uses EXPUNGE or \\Deleted outside comments."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ DELETED = re.compile(r"\\Deleted")
 
 
 def strip_comments(source: str) -> str:
-    """Quita comentarios de Rust y deja literales, para no ocultar usos reales."""
+    """Strip Rust comments but keep literals, so real uses are not hidden."""
     out: list[str] = []
     i = 0
     n = len(source)
@@ -106,7 +106,7 @@ def _quoted_end(source: str, start: int, quote: str) -> int:
 
 
 def _is_char_literal(source: str, i: int) -> bool:
-    # Evita confundir lifetimes ('a) con literales de carácter.
+    # Do not confuse lifetimes ('a) with character literals.
     if i + 1 >= len(source):
         return False
     if source[i + 1] == "\\":
@@ -128,15 +128,15 @@ def main() -> int:
         stripped = strip_comments(path.read_text(encoding="utf-8"))
         rel = path.relative_to(ROOT)
         for match in EXPUNGE.finditer(stripped):
-            hits.append(f"{rel}: uso prohibido de expunge( cerca de {match.group(0)!r}")
+            hits.append(f"{rel}: forbidden use of expunge( near {match.group(0)!r}")
         for match in DELETED.finditer(stripped):
-            hits.append(f"{rel}: uso prohibido de \\Deleted")
+            hits.append(f"{rel}: forbidden use of \\Deleted")
     if hits:
-        print("La búsqueda de EXPUNGE y \\Deleted encontró usos fuera de comentarios:", file=sys.stderr)
+        print("The EXPUNGE and \\Deleted search found uses outside comments:", file=sys.stderr)
         for hit in hits:
             print(f"  {hit}", file=sys.stderr)
         return 1
-    print("Sin EXPUNGE ni \\Deleted en crates/*/src ni src-tauri/src fuera de comentarios.")
+    print("No EXPUNGE or \\Deleted in crates/*/src or src-tauri/src outside comments.")
     return 0
 
 

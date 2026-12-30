@@ -1,4 +1,4 @@
-//! Órdenes de `ui/src/lib/tauriBackend.ts`. Sin lógica: solo llaman a `Engine`.
+//! Commands for `ui/src/lib/tauriBackend.ts`. No logic: they only call `Engine`.
 
 use altrbox_core::*;
 use altrbox_engine::Engine;
@@ -7,7 +7,7 @@ use tauri_plugin_opener::OpenerExt;
 
 type App<'a> = State<'a, Engine>;
 
-/// `false` si no hay llavero y las contraseñas solo duran hasta cerrar.
+/// `false` if there is no keychain and passwords only last until the app closes.
 pub struct PasswordsPersist(pub bool);
 
 #[tauri::command]
@@ -187,14 +187,14 @@ pub async fn open_external(app: AppHandle, url: String) -> Result<()> {
     let url = external_url(&url)?;
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|_| AltrboxError::new(ErrorCode::Internal, "no se pudo abrir el enlace"))
+        .map_err(|_| AltrboxError::new(ErrorCode::Internal, "could not open the link"))
 }
 
-/// Un enlace de un correo solo puede abrir el navegador o el programa de correo.
+/// A link in an email can only open the browser or the mail program.
 fn external_url(raw: &str) -> Result<String> {
     match url::Url::parse(raw) {
         Ok(url) if matches!(url.scheme(), "http" | "https" | "mailto") => Ok(url.into()),
-        _ => Err(AltrboxError::new(ErrorCode::BlockedUrl, "esquema no permitido")),
+        _ => Err(AltrboxError::new(ErrorCode::BlockedUrl, "scheme not allowed")),
     }
 }
 

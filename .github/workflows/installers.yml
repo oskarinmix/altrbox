@@ -1,4 +1,4 @@
-name: Instaladores
+name: installers
 
 on:
   workflow_dispatch:
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Dependencias de Linux
+      - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -68,12 +68,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Dependencias de Node
+      - name: Node dependencies
         run: |
           npm ci
           npm ci --prefix ui
 
-      - name: Construir instaladores
+      - name: Build installers
         shell: bash
         run: npm run tauri -- build ${{ matrix.args }}
 

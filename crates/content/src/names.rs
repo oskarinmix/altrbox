@@ -1,13 +1,13 @@
-//! Nombres de adjuntos: decodificados, sin rutas ni caracteres de control.
+//! Attachment names: decoded, without paths or control characters.
 
-/// Devuelve un nombre seguro. Si no queda nada usable, `"adjunto"`.
+/// Returns a safe name. If nothing usable is left, `"attachment"`.
 pub fn sanitize_attachment_name(name: Option<&str>) -> String {
     let raw = name.unwrap_or("").trim();
     let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
     let cleaned: String = base.chars().filter(|ch| !ch.is_control()).collect();
     let cleaned = cleaned.trim();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        "adjunto".to_string()
+        "attachment".to_string()
     } else {
         cleaned.to_string()
     }

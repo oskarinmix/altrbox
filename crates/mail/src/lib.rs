@@ -1,4 +1,4 @@
-//! Conexión IMAP de Altrbox con Gmail.
+//! Altrbox's IMAP connection to Gmail.
 
 mod connect;
 mod parse;
@@ -7,7 +7,7 @@ mod utf7;
 
 pub use connect::GmailConnector;
 
-/// Inicia sesión sobre una conexión simulada. Solo para pruebas de otros módulos.
+/// Signs in over a fake connection. Only for other modules' tests.
 #[cfg(feature = "testing")]
 pub async fn login_over<T>(
     stream: T,

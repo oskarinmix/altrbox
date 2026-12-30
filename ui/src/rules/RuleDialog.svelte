@@ -8,19 +8,19 @@
 
   interface Props {
     backend: Backend;
-    /** La que se edita. */
+    /** The one being edited. */
     rule?: Rule | null;
-    /** Con lo que se abre una nueva. */
+    /** What a new one opens with. */
     senders?: string[];
     search?: MessageSearch | null;
-    /** Versión corta: bloquear a esos remitentes. */
+    /** Short version: block those senders. */
     block?: boolean;
-    /** `done`: qué se hizo, si se guardó algo. */
+    /** `done`: what was done, if anything was saved. */
     onclose: (done?: string) => void;
   }
   let { backend, rule = null, senders = [], search = null, block = false, onclose }: Props = $props();
 
-  // El formulario parte de lo que había al abrir.
+  // The form starts from what there was on opening.
   // svelte-ignore state_referenced_locally
   const initial = { rule, senders, search, block };
 
@@ -33,7 +33,7 @@
   let markSeen = $state(false);
   let keepTransactional = $state(true);
   let enabled = $state(true);
-  /** También a los correos que ya están. */
+  /** Also to the emails already there. */
   let apply = $state(false);
 
   function load(from: Rule | null, extra: string[]) {
@@ -55,15 +55,15 @@
 
   let rules = $state.raw<Rule[]>([]);
   let labels = $state.raw<string[]>([]);
-  /** La elegida para añadirle los remitentes; `null`: una nueva. */
+  /** The one chosen to add the senders to; `null`: a new one. */
   let target = $state<number | null>(null);
-  /** Ya guardada: reintentar no la duplica. */
+  /** Already saved: retrying does not duplicate it. */
   let savedId: number | null = initial.rule?.id ?? null;
   let saved = $state(false);
   let busy = $state(false);
   let failure = $state<string | null>(null);
   let applyFailure = $state<string | null>(null);
-  /** Mientras se escribe no se marca nada en rojo. */
+  /** Nothing is marked in red while typing. */
   let typing = $state(false);
   let submitted = $state(false);
 
@@ -79,7 +79,7 @@
       ? { type: "trash", keepTransactional }
       : { type: "organize", label: label.trim() || null, archive, markSeen },
   });
-  /** A cuántos afecta no depende de qué se les haga, salvo en la papelera. */
+  /** How many it affects does not depend on what is done to them, except for trash. */
   const asked = $derived(
     complete
       ? JSON.stringify({
@@ -91,7 +91,7 @@
       : null,
   );
   let answer = $state.raw<{ asked: string; preview?: RulePreview; error?: unknown } | null>(null);
-  // Solo vale la respuesta a lo que hay escrito ahora.
+  // Only the response to what is written now is valid.
   const current = $derived(answer && answer.asked === asked ? answer : null);
   const preview = $derived(current?.preview ?? null);
   const rejected = $derived((current?.error as Partial<AppError> | undefined)?.code === "invalid_input");
@@ -118,14 +118,14 @@
       ? t("“Does not contain” alone would reach almost everything. Add a sender.", "Solo «No contiene» alcanzaría a casi todo. Añade un remitente.")
       : null,
   );
-  /** El error general del guardado, si ningún campo lo explica. */
+  /** Shown next to the label when nothing else explains the rejection. */
   const labelError = $derived(
     rejected && !sendersError && !textError && label.trim()
       ? t("Gmail does not allow that label name.", "Gmail no admite ese nombre de etiqueta.")
       : null,
   );
 
-  /** Cuántos ya guardados se tocarían al guardar. */
+  /** How many already stored ones would be touched on saving. */
   const reach = $derived(preview?.total ?? 0);
   const ready = $derived(complete && acts && !rejected && !busy && (!apply || preview !== null || current?.error !== undefined));
 
@@ -169,7 +169,7 @@
       : t(`Rule saved and applied to ${emails(applied)}.`, `Regla guardada y aplicada a ${emails(applied)}.`);
   }
 
-  /** Guardar y aplicar son dos llamadas: si falla la segunda, la regla ya está guardada. */
+  /** Saving and applying are two calls: if the second fails, the rule is already saved. */
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     submitted = true;
@@ -379,7 +379,7 @@
   .grow { flex: 1 1 160px; min-width: 0; }
   textarea {
     width: 100%; padding: 6px 12px; resize: vertical; font: inherit; color: inherit;
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius);
   }
   textarea[aria-invalid="true"] { border-color: var(--danger); }
   fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; border: 1px solid var(--border); border-radius: var(--radius); }
@@ -394,6 +394,6 @@
   .from, .subject { overflow: hidden; text-overflow: ellipsis; }
   .from { flex: none; width: 30%; }
   .subject { flex: 1; min-width: 0; }
-  /* Siempre a la vista, aunque el formulario no quepa. */
+  /* Always in view, even if the form does not fit. */
   .buttons { position: sticky; bottom: -20px; display: flex; justify-content: flex-end; gap: 8px; margin-bottom: -20px; padding: 10px 0 20px; background: var(--surface); }
 </style>
