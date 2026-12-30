@@ -47,8 +47,20 @@ wait_job() {
   else
     echo "FAIL  $name" >&2
     cat "$LOGDIR/$name.log" >&2
+    annotate "$name" "$LOGDIR/$name.log"
     failed=1
   fi
+}
+
+# On GitHub, shows the lines that matter in the run summary, which needs no log access.
+annotate() {
+  [[ -n "${GITHUB_ACTIONS:-}" ]] || return 0
+  local text
+  text="$(grep -E -A6 '^error|FAILED|panicked|FAIL |Error:|npm error|^Diff|×' "$2" | head -60 | cut -c1-240)"
+  [[ -n "$text" ]] || text="$(tail -30 "$2")"
+  text="${text//'%'/%25}"
+  text="${text//$'\r'/}"
+  echo "::error title=$1::${text//$'\n'/%0A}"
 }
 
 ui_checks() {
@@ -83,6 +95,7 @@ if [[ "$failed" -eq 0 ]]; then
   else
     echo "FAIL  tauri" >&2
     cat "$LOGDIR/tauri.log" >&2
+    annotate tauri "$LOGDIR/tauri.log"
     failed=1
   fi
 else
