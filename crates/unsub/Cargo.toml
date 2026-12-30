@@ -1,5 +1,5 @@
 [package]
-name = "grust-unsub"
+name = "altrbox-unsub"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-grust-core.workspace = true
+altrbox-core.workspace = true
 async-trait.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio.workspace = true

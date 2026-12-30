@@ -1,4 +1,4 @@
-use grust_core::types::{UnsubscribeHeaders, UnsubscribeMethod};
+use altrbox_core::types::{UnsubscribeHeaders, UnsubscribeMethod};
 use url::Url;
 
 pub(crate) const ONE_CLICK: &str = "List-Unsubscribe=One-Click";

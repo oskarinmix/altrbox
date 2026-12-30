@@ -1,4 +1,4 @@
-//! Almacén SQLite. El comportamiento exigido está en `grust_core::store_contract`.
+//! Almacén SQLite. El comportamiento exigido está en `altrbox_core::store_contract`.
 
 mod schema;
 mod store;
@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use grust_core::{ErrorCode, GrustError, Result};
+use altrbox_core::{AltrboxError, ErrorCode, Result};
 use rusqlite::{Connection, OpenFlags};
 
 pub(crate) const DEFAULT_BODY_LIMIT: u64 = 500 * 1024 * 1024;
@@ -67,12 +67,35 @@ impl SqliteStore {
     }
 }
 
+/// Moves a database written by an earlier version of the app to `to`. Does nothing if there is
+/// none, or if `to` already exists. Fails, leaving everything in place, if another process still
+/// has it open.
+pub fn adopt_database(from: &Path, to: &Path) -> Result<()> {
+    if to.exists() || !from.exists() {
+        return Ok(());
+    }
+    let conn = Connection::open(from).map_err(storage)?;
+    // Leaving WAL mode needs exclusive access, and folds the WAL into the single file moved below.
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))
+        .map_err(|_| still_open())?;
+    if mode != "delete" {
+        return Err(still_open());
+    }
+    conn.close().map_err(|(_, err)| storage(err))?;
+    std::fs::rename(from, to).map_err(storage)
+}
+
+fn still_open() -> AltrboxError {
+    AltrboxError::new(ErrorCode::Storage, "close the previous version of the app and try again")
+}
+
 fn reject_if_newer(path: &Path) -> Result<()> {
     let conn =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(storage)?;
     let version = schema::user_version(&conn)?;
     if version > schema::SCHEMA_VERSION {
-        return Err(GrustError::new(ErrorCode::Storage, "versión de esquema más nueva"));
+        return Err(AltrboxError::new(ErrorCode::Storage, "versión de esquema más nueva"));
     }
     Ok(())
 }
@@ -102,22 +125,22 @@ fn create_private_file(path: &Path) -> Result<()> {
     }
 }
 
-pub(crate) fn storage(err: impl std::fmt::Display) -> GrustError {
-    GrustError::new(ErrorCode::Storage, err.to_string())
+pub(crate) fn storage(err: impl std::fmt::Display) -> AltrboxError {
+    AltrboxError::new(ErrorCode::Storage, err.to_string())
 }
 
-pub(crate) fn not_found() -> GrustError {
-    GrustError::new(ErrorCode::NotFound, "no existe")
+pub(crate) fn not_found() -> AltrboxError {
+    AltrboxError::new(ErrorCode::NotFound, "no existe")
 }
 
-pub(crate) fn locked() -> GrustError {
-    GrustError::new(ErrorCode::Internal, "almacén bloqueado")
+pub(crate) fn locked() -> AltrboxError {
+    AltrboxError::new(ErrorCode::Internal, "almacén bloqueado")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grust_core::Store;
+    use altrbox_core::Store;
 
     #[test]
     fn connection_enables_foreign_keys_and_busy_timeout() {
@@ -135,10 +158,10 @@ mod tests {
     fn gmail_id_is_read_back_as_u64_max() {
         let store = SqliteStore::open_in_memory().unwrap();
         let account =
-            store.add_account(&grust_core::store_contract::new_account("uno@gmail.com")).unwrap();
-        let mut remote = grust_core::store_contract::message(1, "a@tienda.com", "Hola", 1);
+            store.add_account(&altrbox_core::store_contract::new_account("uno@gmail.com")).unwrap();
+        let mut remote = altrbox_core::store_contract::message(1, "a@tienda.com", "Hola", 1);
         remote.gmail_id = u64::MAX;
-        store.save_batch(account.id, &[remote], &grust_core::SyncState::default()).unwrap();
+        store.save_batch(account.id, &[remote], &altrbox_core::SyncState::default()).unwrap();
         let inner = store.inner.lock().unwrap();
         let stored: i64 = inner
             .conn

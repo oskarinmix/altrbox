@@ -1,7 +1,7 @@
 /** Idioma de la interfaz: inglés salvo que se elija otro en los ajustes. */
 export type Locale = "en" | "es";
 
-const KEY = "grust.locale";
+const KEY = "altrbox.locale";
 
 function saved(): Locale {
   try {

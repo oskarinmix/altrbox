@@ -14,7 +14,7 @@ else
   exit 1
 fi
 
-LOGDIR="$(mktemp -d "${TMPDIR:-/tmp}/grust-check.XXXXXX")"
+LOGDIR="$(mktemp -d "${TMPDIR:-/tmp}/altrbox-check.XXXXXX")"
 cleanup() { rm -rf "$LOGDIR"; }
 trap cleanup EXIT
 
@@ -61,8 +61,8 @@ crate_checks() {
 }
 
 tauri_checks() {
-  cargo clippy -p grust --all-targets --all-features -- -D warnings &&
-    cargo test -p grust --all-features
+  cargo clippy -p altrbox --all-targets --all-features -- -D warnings &&
+    cargo test -p altrbox --all-features
 }
 
 # Independientes: formato, búsqueda, crates e interfaz.

@@ -19,7 +19,7 @@ pub(super) struct FrozenTrash {
     transactional: HashSet<MessageId>,
 }
 
-fn expired() -> GrustError {
+fn expired() -> AltrboxError {
     error(ErrorCode::PreviewExpired, "La vista previa caducó o ya se usó")
 }
 

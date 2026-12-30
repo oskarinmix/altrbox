@@ -162,8 +162,8 @@
     if (initial.block)
       return applied
         ? t(`Blocked. ${emails(applied)} will go to trash; you can undo it below.`, `Bloqueado. ${emails(applied)} a la papelera; puedes deshacerlo abajo.`)
-        : t("Blocked. New emails will go to trash while Grust is open.", "Bloqueado. Lo nuevo irá a la papelera con Grust abierto.");
-    if (!applied) return t("Rule saved. It works while Grust is open.", "Regla guardada. Funciona con Grust abierto.");
+        : t("Blocked. New emails will go to trash while Altrbox is open.", "Bloqueado. Lo nuevo irá a la papelera con Altrbox abierto.");
+    if (!applied) return t("Rule saved. It works while Altrbox is open.", "Regla guardada. Funciona con Altrbox abierto.");
     return kind === "trash"
       ? t(`Rule saved. ${emails(applied)} will go to trash; you can undo it below.`, `Regla guardada. ${emails(applied)} a la papelera; puedes deshacerlo abajo.`)
       : t(`Rule saved and applied to ${emails(applied)}.`, `Regla guardada y aplicada a ${emails(applied)}.`);
@@ -200,7 +200,7 @@
     onclose(done(applied));
   }
 
-  const close = () => onclose(saved ? t("Rule saved. It works while Grust is open.", "Regla guardada. Funciona con Grust abierto.") : undefined);
+  const close = () => onclose(saved ? t("Rule saved. It works while Altrbox is open.", "Regla guardada. Funciona con Altrbox abierto.") : undefined);
 
   const title = $derived(
     initial.block ? t("Block", "Bloquear") : initial.rule ? t("Edit rule", "Editar regla") : t("New rule", "Nueva regla"),
@@ -350,7 +350,7 @@
     {/if}
 
     <p class="muted small">
-      {t("Rules work while Grust is open.", "Las reglas funcionan con Grust abierto.")}
+      {t("Rules work while Altrbox is open.", "Las reglas funcionan con Altrbox abierto.")}
       {kind === "trash" ? t("Starred and protected emails are never trashed.", "Lo destacado y lo protegido nunca va a la papelera.") : ""}
     </p>
 

@@ -28,9 +28,9 @@
   const sections = $derived(
     (
       [
-        ["oneClick", t("Grust will send the request to:", "Grust enviará la petición a:"), ""],
+        ["oneClick", t("Altrbox will send the request to:", "Altrbox enviará la petición a:"), ""],
         ["browser", t("In your browser:", "En tu navegador:"), t("Nothing is sent: you can open each page.", "No se envía nada: podrás abrir cada página.")],
-        ["mail", t("By email only:", "Solo por correo:"), t("Grust does not send this request yet.", "Grust todavía no envía esta petición.")],
+        ["mail", t("By email only:", "Solo por correo:"), t("Altrbox does not send this request yet.", "Altrbox todavía no envía esta petición.")],
         ["none", t("No way to unsubscribe:", "Sin forma de baja:"), ""],
       ] as const
     )
@@ -121,7 +121,7 @@
                 {t("Open page", "Abrir página")}
               </button>
             {:else if outcome.type === "needsMail"}
-              <span>{t(`Not requested: you must write to ${outcome.address}. Grust does not send it yet.`, `Sin solicitar: se pide escribiendo a ${outcome.address}. Grust todavía no lo envía.`)}</span>
+              <span>{t(`Not requested: you must write to ${outcome.address}. Altrbox does not send it yet.`, `Sin solicitar: se pide escribiendo a ${outcome.address}. Altrbox todavía no lo envía.`)}</span>
             {:else}
               <span class="error">{t("The request failed.", "No se pudo solicitar.")} {errorText(outcome)}</span>
             {/if}

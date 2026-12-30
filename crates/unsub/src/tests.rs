@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use grust_core::{
+use altrbox_core::{
     error::ErrorCode,
     ports::WebActions,
     types::{UnsubscribeHeaders, UnsubscribeMethod},
@@ -193,7 +193,7 @@ async fn sends_exact_request() {
     let (head, body) = requests[0].split_once("\r\n\r\n").unwrap();
     assert!(head.starts_with("POST /leave HTTP/1.1\r\n"));
     assert!(head.contains("\r\ncontent-type: application/x-www-form-urlencoded"));
-    assert!(head.contains("\r\nuser-agent: Grust"));
+    assert!(head.contains("\r\nuser-agent: Altrbox"));
     assert!(head.contains("\r\nhost: unsub.invalid"));
     assert!(!head.contains("\r\ncookie:"));
     assert!(!head.contains("\r\nreferer:"));

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use grust_core::{ports::Store, sender, *};
+use altrbox_core::{ports::Store, sender, *};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::{Inner, SqliteStore, locked, not_found, storage};
@@ -39,7 +39,7 @@ impl Store for SqliteStore {
             .map_err(storage)?
             .unwrap_or(false);
         if exists {
-            return Err(GrustError::new(ErrorCode::AlreadyExists, "cuenta repetida"));
+            return Err(AltrboxError::new(ErrorCode::AlreadyExists, "cuenta repetida"));
         }
         inner
             .conn

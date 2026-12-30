@@ -7,8 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use grust_core::{fakes::*, store_contract::*, *};
-use grust_engine::{Deps, Engine, EngineConfig};
+use altrbox_core::{fakes::*, store_contract::*, *};
+use altrbox_engine::{Deps, Engine, EngineConfig};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
 const SHOP: &str = "ofertas@tienda.test";
@@ -228,7 +228,7 @@ impl MailConnector for Server {
         let state = self.0[credentials.email.as_str()].clone();
         let (client, server) = tokio::io::duplex(64 * 1024);
         tokio::spawn(serve(state, server));
-        grust_mail::login_over(client, credentials).await
+        altrbox_mail::login_over(client, credentials).await
     }
 }
 
@@ -239,10 +239,10 @@ async fn start(
 ) -> Engine {
     Engine::start(
         Deps {
-            store: Arc::new(grust_store::SqliteStore::open(&folder.join("grust.db")).unwrap()),
+            store: Arc::new(altrbox_store::SqliteStore::open(&folder.join("altrbox.db")).unwrap()),
             mail: Arc::new(Server(accounts.iter().map(|(e, s)| (*e, (*s).clone())).collect())),
             secrets: secrets.clone(),
-            renderer: Arc::new(grust_content::HtmlRenderer::new()),
+            renderer: Arc::new(altrbox_content::HtmlRenderer::new()),
             web: Arc::new(FakeWeb::default()),
             clock: Arc::new(FakeClock::default()),
         },

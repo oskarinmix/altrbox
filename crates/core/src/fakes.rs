@@ -8,10 +8,10 @@ use std::sync::{
 
 use async_trait::async_trait;
 
-use crate::{ErrorCode, GrustError, Result, ports::*, sender, types::*};
+use crate::{AltrboxError, ErrorCode, Result, ports::*, sender, types::*};
 
-fn not_found() -> GrustError {
-    GrustError::new(ErrorCode::NotFound, "no existe")
+fn not_found() -> AltrboxError {
+    AltrboxError::new(ErrorCode::NotFound, "no existe")
 }
 
 // ---------- Reloj ----------
@@ -95,7 +95,7 @@ impl WebActions for FakeWeb {
     async fn one_click_unsubscribe(&self, url: &str) -> Result<()> {
         self.calls.lock().unwrap().push(url.into());
         if self.failing.lock().unwrap().contains(url) {
-            return Err(GrustError::new(ErrorCode::Network, "fallo simulado"));
+            return Err(AltrboxError::new(ErrorCode::Network, "fallo simulado"));
         }
         Ok(())
     }
@@ -164,7 +164,7 @@ impl FakeSession {
             if !mailbox.script.is_empty()
                 && let Some(code) = mailbox.script.remove(0)
             {
-                return Err(GrustError::new(code, "fallo simulado"));
+                return Err(AltrboxError::new(code, "fallo simulado"));
             }
             run(mailbox)
         })
@@ -176,13 +176,13 @@ impl MailConnector for FakeMail {
     async fn connect(&self, credentials: &Credentials) -> Result<Box<dyn MailSession>> {
         let session = FakeSession { mail: self.clone(), email: credentials.email.clone() };
         if !self.0.lock().unwrap().contains_key(&credentials.email) {
-            return Err(GrustError::new(ErrorCode::AuthFailed, "cuenta desconocida"));
+            return Err(AltrboxError::new(ErrorCode::AuthFailed, "cuenta desconocida"));
         }
         session.call("connect", |mailbox| {
             if mailbox.password == credentials.password.expose() {
                 Ok(())
             } else {
-                Err(GrustError::new(ErrorCode::AuthFailed, "clave incorrecta"))
+                Err(AltrboxError::new(ErrorCode::AuthFailed, "clave incorrecta"))
             }
         })?;
         Ok(Box::new(session))
@@ -268,12 +268,12 @@ impl MailSession for FakeSession {
     async fn move_to_trash(&mut self, uids: &[u32], _trash: &str) -> Result<()> {
         self.call("move_to_trash", |m| {
             if !m.supports_move {
-                return Err(GrustError::new(ErrorCode::Unsupported, "sin MOVE"));
+                return Err(AltrboxError::new(ErrorCode::Unsupported, "sin MOVE"));
             }
             let moved: Vec<_> = uids.iter().filter_map(|uid| m.messages.remove(uid)).collect();
             m.trash.extend(moved);
             if std::mem::take(&mut m.drop_after_move) {
-                return Err(GrustError::new(ErrorCode::Network, "corte simulado"));
+                return Err(AltrboxError::new(ErrorCode::Network, "corte simulado"));
             }
             Ok(())
         })
@@ -326,7 +326,7 @@ struct Data {
     protected: BTreeSet<String>,
     pinned: BTreeSet<String>,
     rules: BTreeMap<RuleId, Rule>,
-    /// Correos que Grust mandó a la papelera, por su identificador de Gmail.
+    /// Correos que Altrbox mandó a la papelera, por su identificador de Gmail.
     trashed: BTreeSet<(AccountId, u64)>,
 }
 
@@ -482,7 +482,7 @@ impl Store for FakeStore {
     fn add_account(&self, new: &NewAccount) -> Result<Account> {
         let mut d = self.0.lock().unwrap();
         if d.accounts.values().any(|a| a.email == new.email) {
-            return Err(GrustError::new(ErrorCode::AlreadyExists, "cuenta repetida"));
+            return Err(AltrboxError::new(ErrorCode::AlreadyExists, "cuenta repetida"));
         }
         let account = Account {
             id: d.id(),

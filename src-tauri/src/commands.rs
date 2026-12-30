@@ -1,7 +1,7 @@
 //! Órdenes de `ui/src/lib/tauriBackend.ts`. Sin lógica: solo llaman a `Engine`.
 
-use grust_core::*;
-use grust_engine::Engine;
+use altrbox_core::*;
+use altrbox_engine::Engine;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -187,14 +187,14 @@ pub async fn open_external(app: AppHandle, url: String) -> Result<()> {
     let url = external_url(&url)?;
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|_| GrustError::new(ErrorCode::Internal, "no se pudo abrir el enlace"))
+        .map_err(|_| AltrboxError::new(ErrorCode::Internal, "no se pudo abrir el enlace"))
 }
 
 /// Un enlace de un correo solo puede abrir el navegador o el programa de correo.
 fn external_url(raw: &str) -> Result<String> {
     match url::Url::parse(raw) {
         Ok(url) if matches!(url.scheme(), "http" | "https" | "mailto") => Ok(url.into()),
-        _ => Err(GrustError::new(ErrorCode::BlockedUrl, "esquema no permitido")),
+        _ => Err(AltrboxError::new(ErrorCode::BlockedUrl, "esquema no permitido")),
     }
 }
 

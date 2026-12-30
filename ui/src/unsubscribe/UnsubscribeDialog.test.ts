@@ -17,8 +17,8 @@ const section = (name: RegExp) => within(screen.getByRole("region", { name }));
 
 test("agrupa por método y muestra cada dominio antes de contactar", async () => {
   const { backend } = await open();
-  await screen.findByRole("region", { name: /Grust enviará/ });
-  expect(section(/Grust enviará/).getAllByText("tienda.example")).not.toHaveLength(0);
+  await screen.findByRole("region", { name: /Altrbox enviará/ });
+  expect(section(/Altrbox enviará/).getAllByText("tienda.example")).not.toHaveLength(0);
   expect(section(/navegador/).getAllByText("red.example")).not.toHaveLength(0);
   expect(section(/Solo por correo/).getAllByText("baja@banco.example")).not.toHaveLength(0);
   expect(called(backend, "previewUnsubscribe")).toEqual([[null, "address", KEYS]]);

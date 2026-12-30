@@ -311,7 +311,7 @@ impl Engine {
     }
 }
 
-fn invalid_state() -> GrustError {
+fn invalid_state() -> AltrboxError {
     error(ErrorCode::InvalidState, "La operación ya no permite esta acción")
 }
 

@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-pub type Result<T> = std::result::Result<T, GrustError>;
+pub type Result<T> = std::result::Result<T, AltrboxError>;
 
 /// Códigos estables: la interfaz decide el texto a partir de ellos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -38,12 +38,12 @@ pub enum ErrorCode {
 /// `message` es para diagnóstico: nunca incluye contraseñas, asuntos ni direcciones.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
 #[error("{code:?}: {message}")]
-pub struct GrustError {
+pub struct AltrboxError {
     pub code: ErrorCode,
     pub message: String,
 }
 
-impl GrustError {
+impl AltrboxError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self { code, message: message.into() }
     }

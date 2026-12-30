@@ -1,6 +1,6 @@
 //! Esquema y migraciones. `PRAGMA user_version` indica la versión aplicada.
 
-use grust_core::{ErrorCode, GrustError, Result};
+use altrbox_core::{AltrboxError, ErrorCode, Result};
 use rusqlite::Connection;
 
 use crate::storage;
@@ -119,11 +119,11 @@ pub(crate) fn user_version(conn: &Connection) -> Result<i32> {
 pub(crate) fn migrate(conn: &Connection) -> Result<()> {
     let version = user_version(conn)?;
     if version > SCHEMA_VERSION {
-        return Err(GrustError::new(ErrorCode::Storage, "versión de esquema más nueva"));
+        return Err(AltrboxError::new(ErrorCode::Storage, "versión de esquema más nueva"));
     }
     let steps = [V1, V2, V3, V4];
     let Some(pending) = usize::try_from(version).ok().and_then(|done| steps.get(done..)) else {
-        return Err(GrustError::new(ErrorCode::Storage, "versión de esquema desconocida"));
+        return Err(AltrboxError::new(ErrorCode::Storage, "versión de esquema desconocida"));
     };
     if pending.is_empty() {
         return Ok(());
@@ -140,7 +140,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grust_core::{Store, SyncState, store_contract::message};
+    use altrbox_core::{Store, SyncState, store_contract::message};
 
     #[test]
     fn migrates_v3_without_queuing_existing_mail() {

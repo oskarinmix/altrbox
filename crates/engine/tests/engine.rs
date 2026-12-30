@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use grust_core::{fakes::*, store_contract::*, *};
-use grust_engine::{Deps, Engine, EngineConfig};
+use altrbox_core::{fakes::*, store_contract::*, *};
+use altrbox_engine::{Deps, Engine, EngineConfig};
 
 const EMAIL: &str = "uno@example.test";
 const SENDER: &str = "ofertas@example.test";
@@ -514,11 +514,11 @@ struct FailingSecrets;
 
 impl SecretStore for FailingSecrets {
     fn set(&self, _: &str, _: &Secret) -> Result<()> {
-        Err(GrustError::new(ErrorCode::SecretsUnavailable, "Fallo simulado"))
+        Err(AltrboxError::new(ErrorCode::SecretsUnavailable, "Fallo simulado"))
     }
 
     fn get(&self, _: &str) -> Result<Secret> {
-        Err(GrustError::new(ErrorCode::NotFound, "Sin contraseña"))
+        Err(AltrboxError::new(ErrorCode::NotFound, "Sin contraseña"))
     }
 
     fn delete(&self, _: &str) -> Result<()> {
@@ -691,7 +691,7 @@ impl WebActions for ImageWeb {
             tokio::time::sleep(Duration::from_millis(10)).await;
             self.active.fetch_sub(1, SeqCst);
             if url.ends_with("/1.png") {
-                Err(GrustError::new(ErrorCode::Network, "Fallo simulado"))
+                Err(AltrboxError::new(ErrorCode::Network, "Fallo simulado"))
             } else {
                 self.fake.fetch_image(url).await
             }

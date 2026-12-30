@@ -127,7 +127,7 @@ export interface MessageSelection {
   search: MessageSearch | null;
   target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };
 }
-/** Se aplica a los correos que llegan, en todas las cuentas, mientras Grust está abierto. */
+/** Se aplica a los correos que llegan, en todas las cuentas, mientras Altrbox está abierto. */
 export interface RuleDraft {
   enabled: boolean;
   /** Direcciones, o dominios con sus subdominios. Basta con uno. Vacío: cualquiera. */

@@ -2,12 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use grust_core::store_contract::{message, new_account};
-use grust_core::{
+use altrbox_core::store_contract::{message, new_account};
+use altrbox_core::{
     Category, GroupBy, MailScope, SenderQuery, SenderSort, Store, SyncState, TrashScope,
     TrashSelection, TrashTarget,
 };
-use grust_store::SqliteStore;
+use altrbox_store::SqliteStore;
 
 fn query(group_by: GroupBy, search: Option<&str>) -> SenderQuery {
     SenderQuery {

@@ -3,10 +3,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use grust_core::{ErrorCode, GrustError, Result, Secret, ports::SecretStore};
+use altrbox_core::{AltrboxError, ErrorCode, Result, Secret, ports::SecretStore};
 
 /// Nombre de servicio en el llavero. Coincide con el identificador de Tauri.
-const SERVICE: &str = "app.grust.desktop";
+const SERVICE: &str = "app.altrbox.desktop";
+/// Altrbox was called Grust. Passwords saved under this name move to `SERVICE` when first read.
+const OLD_SERVICE: &str = "app.grust.desktop";
 
 /// Llavero nativo, o memoria si el sistema no ofrece uno.
 pub struct Keychain {
@@ -58,7 +60,12 @@ impl SecretStore for Keychain {
 
     fn get(&self, email: &str) -> Result<Secret> {
         if let Some(native) = &self.native {
-            native.get(SERVICE, email).map(Secret::new).map_err(map_native)
+            match native.get(SERVICE, email) {
+                Err(NativeError::NotFound) => adopt(native.as_ref(), email),
+                found => found,
+            }
+            .map(Secret::new)
+            .map_err(map_native)
         } else {
             self.memory()?.get(email).cloned().ok_or_else(not_found)
         }
@@ -66,15 +73,27 @@ impl SecretStore for Keychain {
 
     fn delete(&self, email: &str) -> Result<()> {
         if let Some(native) = &self.native {
-            match native.delete(SERVICE, email) {
-                Ok(()) | Err(NativeError::NotFound) => Ok(()),
-                Err(error) => Err(map_native(error)),
+            for service in [SERVICE, OLD_SERVICE] {
+                match native.delete(service, email) {
+                    Ok(()) | Err(NativeError::NotFound) => {}
+                    Err(error) => return Err(map_native(error)),
+                }
             }
+            Ok(())
         } else {
             self.memory()?.remove(email);
             Ok(())
         }
     }
+}
+
+/// The old entry is only deleted once the new one is saved.
+fn adopt(native: &dyn NativeStore, email: &str) -> std::result::Result<String, NativeError> {
+    let password = native.get(OLD_SERVICE, email)?;
+    if native.set(SERVICE, email, &password).is_ok() {
+        let _ = native.delete(OLD_SERVICE, email);
+    }
+    Ok(password)
 }
 
 trait NativeStore: Send + Sync {
@@ -136,29 +155,29 @@ fn from_keyring(error: keyring::Error) -> NativeError {
     }
 }
 
-fn map_native(error: NativeError) -> GrustError {
+fn map_native(error: NativeError) -> AltrboxError {
     match error {
         NativeError::NotFound => not_found(),
         NativeError::Unavailable => {
-            GrustError::new(ErrorCode::SecretsUnavailable, "el llavero no está disponible")
+            AltrboxError::new(ErrorCode::SecretsUnavailable, "el llavero no está disponible")
         }
         NativeError::Invalid => internal(),
     }
 }
 
-fn not_found() -> GrustError {
-    GrustError::new(ErrorCode::NotFound, "no hay contraseña guardada")
+fn not_found() -> AltrboxError {
+    AltrboxError::new(ErrorCode::NotFound, "no hay contraseña guardada")
 }
 
-fn internal() -> GrustError {
-    GrustError::new(ErrorCode::Internal, "no se pudo usar el almacén de secretos")
+fn internal() -> AltrboxError {
+    AltrboxError::new(ErrorCode::Internal, "no se pudo usar el almacén de secretos")
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use grust_core::{ErrorCode, Secret, ports::SecretStore};
+    use altrbox_core::{ErrorCode, Secret, ports::SecretStore};
 
     use super::*;
 
@@ -234,7 +253,7 @@ mod tests {
         }
     }
 
-    fn assert_safe(error: &grust_core::GrustError) {
+    fn assert_safe(error: &altrbox_core::AltrboxError) {
         assert!(!error.message.contains(PASSWORD), "el mensaje no debe llevar la contraseña");
         assert!(!error.message.contains(EMAIL), "el mensaje no debe llevar la dirección");
         assert!(!error.message.contains('@'), "el mensaje no debe llevar una dirección");
@@ -248,7 +267,20 @@ mod tests {
         keychain.set(EMAIL, &Secret::new(PASSWORD)).unwrap();
         assert_eq!(native.stored(), vec![(SERVICE.into(), EMAIL.into(), PASSWORD.into())]);
         assert_eq!(keychain.get(EMAIL).unwrap().expose(), PASSWORD);
-        assert_eq!(SERVICE, "app.grust.desktop");
+        assert_eq!(SERVICE, "app.altrbox.desktop");
+    }
+
+    #[test]
+    fn adopts_a_password_saved_under_the_old_name() {
+        let native = MockNative::ready();
+        native.set(OLD_SERVICE, EMAIL, PASSWORD).unwrap();
+        let keychain = Keychain::with_native(native.clone());
+        assert_eq!(keychain.get(EMAIL).unwrap().expose(), PASSWORD);
+        assert_eq!(native.stored(), vec![(SERVICE.into(), EMAIL.into(), PASSWORD.into())]);
+
+        native.set(OLD_SERVICE, EMAIL, PASSWORD).unwrap();
+        keychain.delete(EMAIL).unwrap();
+        assert!(native.stored().is_empty());
     }
 
     #[test]
@@ -318,7 +350,7 @@ mod tests {
         if !keychain.is_persistent() {
             return;
         }
-        let email = "grust-ignore-test@example.invalid";
+        let email = "altrbox-ignore-test@example.invalid";
         let password = Secret::new("solo-prueba-ignore");
         keychain.delete(email).unwrap();
         keychain.set(email, &password).unwrap();

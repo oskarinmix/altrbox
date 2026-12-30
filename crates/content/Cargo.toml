@@ -1,5 +1,5 @@
 [package]
-name = "grust-content"
+name = "altrbox-content"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-grust-core.workspace = true
+altrbox-core.workspace = true
 ammonia.workspace = true
 base64.workspace = true
 cssparser = "0.38"

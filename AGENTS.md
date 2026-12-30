@@ -1,4 +1,4 @@
-# Grust
+# Altrbox
 
 Cliente de correo de escritorio centrado en remitentes. Diseño: `docs/superpowers/specs/`. Plan: `docs/superpowers/plans/`.
 

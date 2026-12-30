@@ -1,13 +1,13 @@
-# Grust
+# Altrbox
 
-Grust es un cliente de correo de escritorio para macOS, Windows y Linux. Agrupa el correo de Gmail por remitente para ver quién llena el buzón, mandar a la papelera en bloque, archivar, bloquear remitentes y gestionar bajas. Las reglas etiquetan, archivan o borran solas lo que llega; solo funcionan con Grust abierto.
+Altrbox es un cliente de correo de escritorio para macOS, Windows y Linux. Agrupa el correo de Gmail por remitente para ver quién llena el buzón, mandar a la papelera en bloque, archivar, bloquear remitentes y gestionar bajas. Las reglas etiquetan, archivan o borran solas lo que llega; solo funcionan con Altrbox abierto.
 
 No borra nada de forma definitiva: los correos van a la papelera de Gmail, que los conserva 30 días.
 
 ## Privacidad
 
-- Grust solo se conecta a Gmail, a los dominios de baja que confirmes y a las imágenes remotas que pidas.
-- No hay cuentas de Grust, servidor propio ni telemetría.
+- Altrbox solo se conecta a Gmail, a los dominios de baja que confirmes y a las imágenes remotas que pidas.
+- No hay cuentas de Altrbox, servidor propio ni telemetría.
 - Las contraseñas de aplicación se guardan en el llavero del sistema (Llavero de macOS, Administrador de credenciales de Windows o Secret Service en Linux). Nunca se escriben en la base local ni en los registros.
 - Si el llavero no está disponible, la contraseña queda solo en memoria hasta cerrar la aplicación. En el siguiente inicio hay que volver a escribirla. Nunca se guarda en texto plano.
 - **La base local no va cifrada.** Contiene cabeceras y, de los correos que abras, el contenido. La protege el cifrado de disco del sistema y los permisos de tu usuario. Quien pueda leer tus archivos puede leer ese correo.
@@ -18,9 +18,9 @@ Gmail no acepta la contraseña normal de la cuenta. Hace falta una [contraseña 
 
 1. Activa la verificación en dos pasos en tu cuenta de Google.
 2. Abre [https://myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
-3. Crea una contraseña y pégala en Grust. Los espacios que muestra Google no importan.
+3. Crea una contraseña y pégala en Altrbox. Los espacios que muestra Google no importan.
 
-Algunas cuentas de empresa no permiten contraseñas de aplicación. En ese caso Grust no puede conectar.
+Algunas cuentas de empresa no permiten contraseñas de aplicación. En ese caso Altrbox no puede conectar.
 
 Quitar una cuenta borra su contraseña del llavero y los datos locales. No cambia nada en Gmail.
 

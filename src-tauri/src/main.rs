@@ -5,10 +5,13 @@ mod commands;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use grust_core::Clock;
-use grust_engine::{Deps, Engine, EngineConfig};
+use altrbox_core::Clock;
+use altrbox_engine::{Deps, Engine, EngineConfig};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tokio::sync::broadcast::error::RecvError;
+
+/// Altrbox was called Grust: its data folder had this name.
+const OLD_IDENTIFIER: &str = "app.grust.desktop";
 
 struct SystemClock;
 
@@ -21,14 +24,19 @@ impl Clock for SystemClock {
 async fn start_engine(app: &AppHandle) -> Result<Engine, Box<dyn std::error::Error>> {
     let folder = app.path().app_data_dir()?;
     std::fs::create_dir_all(&folder)?;
-    let secrets = grust_secrets::Keychain::new();
+    let database = folder.join("altrbox.db");
+    altrbox_store::adopt_database(
+        &folder.with_file_name(OLD_IDENTIFIER).join("grust.db"),
+        &database,
+    )?;
+    let secrets = altrbox_secrets::Keychain::new();
     app.manage(commands::PasswordsPersist(secrets.is_persistent()));
     let deps = Deps {
-        store: Arc::new(grust_store::SqliteStore::open(&folder.join("grust.db"))?),
-        mail: Arc::new(grust_mail::GmailConnector::new()),
+        store: Arc::new(altrbox_store::SqliteStore::open(&database)?),
+        mail: Arc::new(altrbox_mail::GmailConnector::new()),
         secrets: Arc::new(secrets),
-        renderer: Arc::new(grust_content::HtmlRenderer::new()),
-        web: Arc::new(grust_unsub::WebClient::new()?),
+        renderer: Arc::new(altrbox_content::HtmlRenderer::new()),
+        web: Arc::new(altrbox_unsub::WebClient::new()?),
         clock: Arc::new(SystemClock),
     };
     Ok(Engine::start(deps, EngineConfig::default()).await?)
@@ -42,7 +50,7 @@ fn forward_events(app: AppHandle, engine: &Engine) {
                 Ok(event) => drop(app.emit("engine", event)),
                 // Se perdieron eventos: que la interfaz vuelva a pedir las listas.
                 Err(RecvError::Lagged(_)) => {
-                    drop(app.emit("engine", grust_core::EngineEvent::SendersChanged));
+                    drop(app.emit("engine", altrbox_core::EngineEvent::SendersChanged));
                 }
                 Err(RecvError::Closed) => break,
             }
@@ -92,7 +100,7 @@ fn main() {
             commands::open_external,
         ])
         .build(tauri::generate_context!())
-        .expect("no se pudo iniciar Grust")
+        .expect("no se pudo iniciar Altrbox")
         .run(|app, event| {
             if let RunEvent::Exit = event
                 && let Some(engine) = app.try_state::<Engine>()

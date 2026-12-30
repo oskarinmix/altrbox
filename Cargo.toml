@@ -9,13 +9,13 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-grust-core = { path = "crates/core" }
-grust-store = { path = "crates/store" }
-grust-mail = { path = "crates/mail" }
-grust-content = { path = "crates/content" }
-grust-unsub = { path = "crates/unsub" }
-grust-secrets = { path = "crates/secrets" }
-grust-engine = { path = "crates/engine" }
+altrbox-core = { path = "crates/core" }
+altrbox-store = { path = "crates/store" }
+altrbox-mail = { path = "crates/mail" }
+altrbox-content = { path = "crates/content" }
+altrbox-unsub = { path = "crates/unsub" }
+altrbox-secrets = { path = "crates/secrets" }
+altrbox-engine = { path = "crates/engine" }
 ammonia = "4.2"
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 async-trait = "0.1"

@@ -1,4 +1,4 @@
-//! Conexión IMAP de Grust con Gmail.
+//! Conexión IMAP de Altrbox con Gmail.
 
 mod connect;
 mod parse;
@@ -11,8 +11,8 @@ pub use connect::GmailConnector;
 #[cfg(feature = "testing")]
 pub async fn login_over<T>(
     stream: T,
-    credentials: &grust_core::Credentials,
-) -> grust_core::Result<Box<dyn grust_core::MailSession>>
+    credentials: &altrbox_core::Credentials,
+) -> altrbox_core::Result<Box<dyn altrbox_core::MailSession>>
 where
     T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + std::fmt::Debug + 'static,
 {

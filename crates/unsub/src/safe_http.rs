@@ -3,8 +3,8 @@ use std::{
     time::Duration,
 };
 
-use grust_core::{
-    error::{ErrorCode, GrustError, Result},
+use altrbox_core::{
+    error::{AltrboxError, ErrorCode, Result},
     types::FetchedImage,
 };
 use reqwest::{Client, ClientBuilder, Method, Response, StatusCode, header};
@@ -58,7 +58,7 @@ impl SafeHttp {
         tokio::net::lookup_host((host, 443))
             .await
             .map(|addresses| addresses.collect())
-            .map_err(|_| GrustError::new(ErrorCode::Network, "Falló la resolución del destino"))
+            .map_err(|_| AltrboxError::new(ErrorCode::Network, "Falló la resolución del destino"))
     }
 
     fn pinned_client(&self, host: &str, addresses: &[SocketAddr]) -> Result<Client> {
@@ -141,13 +141,13 @@ fn client_builder() -> ClientBuilder {
         .referer(false)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .user_agent("Grust")
+        .user_agent("Altrbox")
 }
 
 fn build_client(builder: ClientBuilder) -> Result<Client> {
     builder
         .build()
-        .map_err(|_| GrustError::new(ErrorCode::Internal, "No se pudo crear el cliente web"))
+        .map_err(|_| AltrboxError::new(ErrorCode::Internal, "No se pudo crear el cliente web"))
 }
 
 async fn within_timeout<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
@@ -179,12 +179,12 @@ fn redirect_target(base: &Url, location: &str) -> Result<Url> {
     secure_url(target)
 }
 
-fn blocked() -> GrustError {
-    GrustError::new(ErrorCode::BlockedUrl, "Destino web bloqueado")
+fn blocked() -> AltrboxError {
+    AltrboxError::new(ErrorCode::BlockedUrl, "Destino web bloqueado")
 }
 
-fn network_error() -> GrustError {
-    GrustError::new(ErrorCode::Network, "Falló la petición web")
+fn network_error() -> AltrboxError {
+    AltrboxError::new(ErrorCode::Network, "Falló la petición web")
 }
 
 fn check_success(status: StatusCode) -> Result<()> {
@@ -193,7 +193,7 @@ fn check_success(status: StatusCode) -> Result<()> {
     } else if status.is_redirection() {
         Err(blocked())
     } else if status == StatusCode::TOO_MANY_REQUESTS {
-        Err(GrustError::new(ErrorCode::RateLimited, "El servidor limitó las peticiones web"))
+        Err(AltrboxError::new(ErrorCode::RateLimited, "El servidor limitó las peticiones web"))
     } else {
         Err(network_error())
     }
@@ -217,13 +217,13 @@ async fn read_image(raw: &str, mut response: Response) -> Result<FetchedImage> {
         || subtype == "svg"
         || subtype == "svg+xml"
     {
-        return Err(GrustError::new(ErrorCode::InvalidInput, "Tipo de imagen no admitido"));
+        return Err(AltrboxError::new(ErrorCode::InvalidInput, "Tipo de imagen no admitido"));
     }
 
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| network_error())? {
         if chunk.len() > MAX_IMAGE_BYTES - bytes.len() {
-            return Err(GrustError::new(ErrorCode::InvalidInput, "La imagen supera 5 MB"));
+            return Err(AltrboxError::new(ErrorCode::InvalidInput, "La imagen supera 5 MB"));
         }
         bytes.extend_from_slice(&chunk);
     }

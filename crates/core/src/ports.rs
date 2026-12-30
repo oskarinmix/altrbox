@@ -84,7 +84,7 @@ pub trait Store: Send + Sync {
     fn sync_state(&self, id: AccountId) -> Result<SyncState>;
     /// Guarda lote y avance en una transacción. Ignora los `outgoing`. Repetirlo no duplica.
     /// Con `state.backfill_done` los correos que no estaban guardados son recién llegados y
-    /// quedan en `rule_queue`, salvo los que Grust ya mandó a la papelera: si han vuelto es
+    /// quedan en `rule_queue`, salvo los que Altrbox ya mandó a la papelera: si han vuelto es
     /// porque el usuario los rescató.
     fn save_batch(&self, id: AccountId, batch: &[RemoteMessage], state: &SyncState) -> Result<()>;
     /// Borra los `outgoing`. Devuelve cuántos correos cambiaron.

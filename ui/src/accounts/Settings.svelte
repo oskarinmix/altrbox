@@ -76,7 +76,7 @@
       {#if failure}<p class="error" role="alert">{failure}</p>{/if}
       <div class="buttons">
         <button data-focus onclick={list} disabled={busy}>{t("Cancel", "Cancelar")}</button>
-        <button class="danger" onclick={() => remove(removing)} disabled={busy}>{t("Remove from Grust", "Quitar de Grust")}</button>
+        <button class="danger" onclick={() => remove(removing)} disabled={busy}>{t("Remove from Altrbox", "Quitar de Altrbox")}</button>
       </div>
     {:else}
       <h3>{t("Accounts", "Cuentas")}</h3>

@@ -45,7 +45,7 @@ test("la papelera simulada oculta, deshace y ejecuta", async () => {
 test("textos", () => {
   expect(formatSize(95_400_000)).toBe("95,4 MB");
   expect(errorText({ code: "auth_failed" })).toContain("contraseña");
-  expect(errorText(new Error("x"))).toContain("Grust");
+  expect(errorText(new Error("x"))).toContain("Altrbox");
 });
 
 test("al cambiar el día, «Hoy» pasa al nuevo y se quita lo elegido", () => {

@@ -2,17 +2,17 @@
 
 use std::sync::{Arc, Mutex};
 
-use grust_core::store_contract::{self, message, new_account, senders, trash};
-use grust_core::{
+use altrbox_core::store_contract::{self, message, new_account, senders, trash};
+use altrbox_core::{
     ErrorCode, GroupBy, ItemState, MessageQuery, OperationState, RenderedMessage, Store, SyncState,
     TrashScope,
 };
-use grust_store::SqliteStore;
+use altrbox_store::SqliteStore;
 use tempfile::TempDir;
 
 fn temp_store() -> (TempDir, SqliteStore) {
     let dir = tempfile::tempdir().expect("directorio temporal");
-    let store = SqliteStore::open(&dir.path().join("grust.sqlite")).expect("abrir almacén");
+    let store = SqliteStore::open(&dir.path().join("altrbox.sqlite")).expect("abrir almacén");
     (dir, store)
 }
 
@@ -22,7 +22,7 @@ fn sqlite_store_fulfills_contract_on_disk() {
     let held = dirs.clone();
     store_contract::run_all(&|| {
         let dir = tempfile::tempdir().expect("directorio temporal");
-        let store = SqliteStore::open(&dir.path().join("grust.sqlite")).expect("abrir almacén");
+        let store = SqliteStore::open(&dir.path().join("altrbox.sqlite")).expect("abrir almacén");
         held.lock().expect("dirs").push(dir);
         Box::new(store)
     });
@@ -46,7 +46,7 @@ fn opening_twice_keeps_schema_and_data() {
         .unwrap();
     drop(store);
 
-    let path = _dir.path().join("grust.sqlite");
+    let path = _dir.path().join("altrbox.sqlite");
     let again = SqliteStore::open(&path).unwrap();
     assert_eq!(again.list_accounts().unwrap().len(), 1);
     assert_eq!(again.list_senders(&senders(GroupBy::Address)).unwrap().total_messages, 1);
@@ -59,7 +59,7 @@ fn opening_twice_keeps_schema_and_data() {
 #[test]
 fn first_schema_is_upgraded_and_keeps_its_data() {
     let (dir, store) = temp_store();
-    let path = dir.path().join("grust.sqlite");
+    let path = dir.path().join("altrbox.sqlite");
     let account = store.add_account(&new_account("uno@gmail.com")).unwrap();
     let batch = [message(1, "a@tienda.com", "Hola", 10), message(2, "a@tienda.com", "Hola", 20)];
     store.save_batch(account.id, &batch, &SyncState::default()).unwrap();
@@ -91,7 +91,7 @@ fn first_schema_is_upgraded_and_keeps_its_data() {
 #[test]
 fn newer_schema_is_rejected_without_touching_the_file() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("grust.sqlite");
+    let path = dir.path().join("altrbox.sqlite");
     {
         let store = SqliteStore::open(&path).unwrap();
         store.add_account(&new_account("uno@gmail.com")).unwrap();
@@ -117,13 +117,13 @@ fn file_uses_wal_foreign_keys_and_busy_timeout() {
     store.add_account(&new_account("uno@gmail.com")).unwrap();
     drop(store);
 
-    let conn = rusqlite::Connection::open(_dir.path().join("grust.sqlite")).unwrap();
+    let conn = rusqlite::Connection::open(_dir.path().join("altrbox.sqlite")).unwrap();
     let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0)).unwrap();
     assert_eq!(mode.to_lowercase(), "wal");
 
     // Las claves foráneas y el tiempo de espera son por conexión: se comprueban al abrir.
     // Las claves foráneas y busy_timeout se aplican en cada conexión de SqliteStore.
-    let _store = SqliteStore::open(&_dir.path().join("grust.sqlite")).unwrap();
+    let _store = SqliteStore::open(&_dir.path().join("altrbox.sqlite")).unwrap();
 }
 
 #[cfg(unix)]
@@ -131,7 +131,7 @@ fn file_uses_wal_foreign_keys_and_busy_timeout() {
 fn database_file_is_created_with_mode_0600() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("grust.sqlite");
+    let path = dir.path().join("altrbox.sqlite");
     let _store = SqliteStore::open(&path).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
@@ -146,13 +146,13 @@ fn gmail_id_roundtrips_u64_max() {
     store.save_batch(account.id, &[remote], &SyncState::default()).unwrap();
     drop(store);
 
-    let conn = rusqlite::Connection::open(_dir.path().join("grust.sqlite")).unwrap();
+    let conn = rusqlite::Connection::open(_dir.path().join("altrbox.sqlite")).unwrap();
     let stored: i64 = conn
         .query_row("SELECT gmail_id FROM messages WHERE uid = 1", [], |row| row.get(0))
         .unwrap();
     assert_eq!(stored as u64, u64::MAX);
 
-    let again = SqliteStore::open(&_dir.path().join("grust.sqlite")).unwrap();
+    let again = SqliteStore::open(&_dir.path().join("altrbox.sqlite")).unwrap();
     assert_eq!(again.list_senders(&senders(GroupBy::Address)).unwrap().total_messages, 1);
     let stored_again: i64 = conn
         .query_row("SELECT gmail_id FROM messages WHERE uid = 1", [], |row| row.get(0))
@@ -175,7 +175,7 @@ fn search_ignores_case_with_accents_and_treats_wildcards_as_text() {
         )
         .unwrap();
     let found = store
-        .list_senders(&grust_core::SenderQuery {
+        .list_senders(&altrbox_core::SenderQuery {
             search: Some("PÉREZ".into()),
             ..senders(GroupBy::Address)
         })
@@ -184,14 +184,14 @@ fn search_ignores_case_with_accents_and_treats_wildcards_as_text() {
     assert_eq!(found.groups[0].key, "ana@ejemplo.com");
 
     let percent = store
-        .list_senders(&grust_core::SenderQuery {
+        .list_senders(&altrbox_core::SenderQuery {
             search: Some("%".into()),
             ..senders(GroupBy::Address)
         })
         .unwrap();
     assert!(percent.groups.is_empty());
     let underscore = store
-        .list_senders(&grust_core::SenderQuery {
+        .list_senders(&altrbox_core::SenderQuery {
             search: Some("ana_ejemplo".into()),
             ..senders(GroupBy::Address)
         })
@@ -207,7 +207,7 @@ fn save_batch_is_atomic_when_a_message_fails() {
     store.save_batch(account.id, &[message(1, "a@tienda.com", "Uno", 10)], &first).unwrap();
 
     {
-        let conn = rusqlite::Connection::open(_dir.path().join("grust.sqlite")).unwrap();
+        let conn = rusqlite::Connection::open(_dir.path().join("altrbox.sqlite")).unwrap();
         conn.execute_batch(
             "CREATE TRIGGER fail_uid_2 BEFORE INSERT ON messages
              WHEN NEW.uid = 2
@@ -285,13 +285,13 @@ fn lists_over_forty_thousand_ids_stay_within_sqlite_limits() {
     assert_eq!(ids.len(), 40_001);
 
     let selected = store
-        .select_trash_targets(&grust_core::TrashSelection {
+        .select_trash_targets(&altrbox_core::TrashSelection {
             account_ids: None,
             inbox_only: false,
             category: None,
             since: None,
             search: None,
-            target: grust_core::TrashTarget::Messages { ids: ids.clone() },
+            target: altrbox_core::TrashTarget::Messages { ids: ids.clone() },
         })
         .unwrap();
     assert_eq!(selected.messages.len(), 40_001);
@@ -301,7 +301,7 @@ fn lists_over_forty_thousand_ids_stay_within_sqlite_limits() {
     store.set_protected(&addresses, false).unwrap();
 
     let operation = store
-        .create_operation(&grust_core::NewOperation {
+        .create_operation(&altrbox_core::NewOperation {
             message_ids: ids.clone(),
             include_flagged: true,
             created_at: 1,
@@ -366,7 +366,7 @@ fn bodies_are_evicted() {
 #[test]
 fn recent_bodies_survive_eviction_after_reopening() {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("grust.db");
+    let path = folder.path().join("altrbox.db");
     let body = |html: &str| RenderedMessage {
         html: html.into(),
         remote_images: vec![],
@@ -392,4 +392,32 @@ fn recent_bodies_survive_eviction_after_reopening() {
     store.put_body(ids[2], &body(&"x".repeat(100))).unwrap();
     assert!(store.body(ids[2]).unwrap().is_some());
     assert!(store.body(ids[0]).unwrap().is_none());
+}
+
+#[test]
+fn adopts_the_previous_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("old.db"), dir.path().join("new.db"));
+    altrbox_store::adopt_database(&old, &new).unwrap();
+    assert!(!new.exists());
+
+    let store = SqliteStore::open(&old).unwrap();
+    store.add_account(&new_account("ana@gmail.com")).unwrap();
+    // Still open: nothing moves.
+    assert!(altrbox_store::adopt_database(&old, &new).is_err());
+    assert!(old.exists() && !new.exists());
+    assert_eq!(store.list_accounts().unwrap().len(), 1);
+    drop(store);
+
+    altrbox_store::adopt_database(&old, &new).unwrap();
+    assert!(!old.exists());
+    let store = SqliteStore::open(&new).unwrap();
+    assert_eq!(store.list_accounts().unwrap()[0].email, "ana@gmail.com");
+    drop(store);
+
+    // An existing database is never replaced.
+    drop(SqliteStore::open(&old).unwrap());
+    altrbox_store::adopt_database(&old, &new).unwrap();
+    assert!(old.exists());
+    assert_eq!(SqliteStore::open(&new).unwrap().list_accounts().unwrap().len(), 1);
 }

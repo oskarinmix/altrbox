@@ -1,5 +1,5 @@
 [package]
-name = "grust-mail"
+name = "altrbox-mail"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ workspace = true
 testing = []
 
 [dependencies]
-grust-core.workspace = true
+altrbox-core.workspace = true
 async-imap.workspace = true
 async-trait.workspace = true
 base64.workspace = true

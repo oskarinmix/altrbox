@@ -1,16 +1,16 @@
 use std::{collections::HashMap, time::Duration};
 
+use altrbox_core::{
+    error::{AltrboxError, ErrorCode, Result},
+    label::clean_label,
+    ports::MailSession,
+    types::*,
+};
 use async_imap::{
     Session,
     imap_proto::{AttributeValue, MailboxDatum, NameAttribute, Response, Status},
 };
 use async_trait::async_trait;
-use grust_core::{
-    error::{ErrorCode, GrustError, Result},
-    label::clean_label,
-    ports::MailSession,
-    types::*,
-};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::{
@@ -35,7 +35,7 @@ fn uid_set(uids: &[u32]) -> Result<String> {
     uids.sort_unstable();
     uids.dedup();
     if uids.first() == Some(&0) {
-        return Err(GrustError::new(ErrorCode::InvalidInput, "El UID debe ser positivo"));
+        return Err(AltrboxError::new(ErrorCode::InvalidInput, "El UID debe ser positivo"));
     }
     let mut ranges = Vec::new();
     let mut rest = uids.as_slice();
@@ -49,8 +49,8 @@ fn uid_set(uids: &[u32]) -> Result<String> {
     Ok(ranges.join(","))
 }
 
-fn invalid_label() -> GrustError {
-    GrustError::new(ErrorCode::InvalidInput, "Gmail no admite ese nombre de etiqueta")
+fn invalid_label() -> AltrboxError {
+    AltrboxError::new(ErrorCode::InvalidInput, "Gmail no admite ese nombre de etiqueta")
 }
 
 /// Última barrera: aquí nunca llega una etiqueta de sistema, que podría mover el correo.
@@ -76,7 +76,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> GmailSession<T>
         request: &str,
         duration: Duration,
         mut receive: impl FnMut(&Response<'_>) -> Result<()> + Send,
-    ) -> Result<Option<GrustError>> {
+    ) -> Result<Option<AltrboxError>> {
         crate::connect::timed(duration, async {
             let tag = self.inner.run_command(request).await.map_err(|_| network())?;
             loop {
@@ -148,13 +148,13 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
         .await?;
         Ok(MailFolders {
             all_mail: all_mail.ok_or_else(|| {
-                GrustError::new(
+                AltrboxError::new(
                     ErrorCode::AllMailHidden,
                     "Activa Mostrar en IMAP para Todos en Etiquetas de Gmail",
                 )
             })?,
             trash: trash.ok_or_else(|| {
-                GrustError::new(ErrorCode::Unsupported, "Gmail no muestra la Papelera por IMAP")
+                AltrboxError::new(ErrorCode::Unsupported, "Gmail no muestra la Papelera por IMAP")
             })?,
         })
     }
@@ -219,7 +219,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
                 .await?;
             match refused {
                 Some(error) if error.code == ErrorCode::Network => {
-                    return Err(GrustError::new(
+                    return Err(AltrboxError::new(
                         ErrorCode::Unsupported,
                         "Gmail no admite buscar por categoría",
                     ));
@@ -236,7 +236,9 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             .await?
             .into_iter()
             .next()
-            .ok_or_else(|| GrustError::new(ErrorCode::NotFound, "El correo ya no está disponible"))
+            .ok_or_else(|| {
+                AltrboxError::new(ErrorCode::NotFound, "El correo ya no está disponible")
+            })
     }
 
     async fn set_seen(&mut self, uids: &[u32], seen: bool) -> Result<()> {
@@ -269,7 +271,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + std::fmt::Debug> MailSession for
             return Ok(());
         }
         if !self.supports_move {
-            return Err(GrustError::new(ErrorCode::Unsupported, "Gmail no admite UID MOVE"));
+            return Err(AltrboxError::new(ErrorCode::Unsupported, "Gmail no admite UID MOVE"));
         }
         command(COMMAND, self.inner.uid_mv(set, trash)).await
     }

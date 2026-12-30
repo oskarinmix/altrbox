@@ -409,7 +409,7 @@
       {:else if suggested}
         {t("Good news: there is no sender here that you rarely open.", "Buena noticia: aquí no hay remitentes que casi nunca abras.")}
       {:else if session.category}
-        {t("Nothing here in this category. Right after an update, Grust sorts your mail during the next refresh.", "No hay nada en esta categoría. Recién actualizada la app, Grust clasifica el correo en la próxima sincronización.")}
+        {t("Nothing here in this category. Right after an update, Altrbox sorts your mail during the next refresh.", "No hay nada en esta categoría. Recién actualizada la app, Altrbox clasifica el correo en la próxima sincronización.")}
       {:else if session.period}
         {t("Nothing from this period is left in your inbox.", "No queda nada de este periodo en Recibidos.")}
       {:else}

@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use super::{changes::Changes, *};
-use grust_core::rules::{clean_rule, rule_filter};
+use altrbox_core::rules::{clean_rule, rule_filter};
 
 fn validated(draft: &RuleDraft) -> Result<RuleDraft> {
     clean_rule(draft).ok_or_else(|| error(ErrorCode::InvalidInput, "La regla no es válida"))

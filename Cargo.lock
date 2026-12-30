@@ -50,6 +50,111 @@ dependencies = [
 ]
 
 [[package]]
+name = "altrbox"
+version = "0.1.0"
+dependencies = [
+ "altrbox-content",
+ "altrbox-core",
+ "altrbox-engine",
+ "altrbox-mail",
+ "altrbox-secrets",
+ "altrbox-store",
+ "altrbox-unsub",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-opener",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "altrbox-content"
+version = "0.1.0"
+dependencies = [
+ "altrbox-core",
+ "ammonia",
+ "base64 0.22.1",
+ "cssparser",
+ "html5ever",
+ "mail-parser",
+ "url",
+]
+
+[[package]]
+name = "altrbox-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "psl",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
+name = "altrbox-engine"
+version = "0.1.0"
+dependencies = [
+ "altrbox-content",
+ "altrbox-core",
+ "altrbox-mail",
+ "altrbox-store",
+ "async-trait",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "altrbox-mail"
+version = "0.1.0"
+dependencies = [
+ "altrbox-core",
+ "async-imap",
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "log",
+ "mail-parser",
+ "rustls-platform-verifier",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "altrbox-secrets"
+version = "0.1.0"
+dependencies = [
+ "altrbox-core",
+ "keyring",
+]
+
+[[package]]
+name = "altrbox-store"
+version = "0.1.0"
+dependencies = [
+ "altrbox-core",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "altrbox-unsub"
+version = "0.1.0"
+dependencies = [
+ "altrbox-core",
+ "async-trait",
+ "reqwest",
+ "tokio",
+ "tokio-rustls",
+ "url",
+]
+
+[[package]]
 name = "ammonia"
 version = "4.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1541,111 +1646,6 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps 9.0.1",
-]
-
-[[package]]
-name = "grust"
-version = "0.1.0"
-dependencies = [
- "grust-content",
- "grust-core",
- "grust-engine",
- "grust-mail",
- "grust-secrets",
- "grust-store",
- "grust-unsub",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "grust-content"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "base64 0.22.1",
- "cssparser",
- "grust-core",
- "html5ever",
- "mail-parser",
- "url",
-]
-
-[[package]]
-name = "grust-core"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "psl",
- "serde",
- "serde_json",
- "thiserror 2.0.24",
-]
-
-[[package]]
-name = "grust-engine"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "grust-content",
- "grust-core",
- "grust-mail",
- "grust-store",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "grust-mail"
-version = "0.1.0"
-dependencies = [
- "async-imap",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "grust-core",
- "log",
- "mail-parser",
- "rustls-platform-verifier",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "grust-secrets"
-version = "0.1.0"
-dependencies = [
- "grust-core",
- "keyring",
-]
-
-[[package]]
-name = "grust-store"
-version = "0.1.0"
-dependencies = [
- "grust-core",
- "rusqlite",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "grust-unsub"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "grust-core",
- "reqwest",
- "tokio",
- "tokio-rustls",
- "url",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 [package]
-name = "grust-store"
+name = "altrbox-store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,11 +8,11 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-grust-core.workspace = true
+altrbox-core.workspace = true
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json.workspace = true
 
 [dev-dependencies]
-grust-core = { workspace = true, features = ["fakes"] }
+altrbox-core = { workspace = true, features = ["fakes"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile.workspace = true

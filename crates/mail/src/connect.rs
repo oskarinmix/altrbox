@@ -1,12 +1,12 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
-use async_imap::{Client, error::Error};
-use async_trait::async_trait;
-use grust_core::{
-    error::{ErrorCode, GrustError, Result},
+use altrbox_core::{
+    error::{AltrboxError, ErrorCode, Result},
     ports::{MailConnector, MailSession},
     types::Credentials,
 };
+use async_imap::{Client, error::Error};
+use async_trait::async_trait;
 use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -34,7 +34,10 @@ impl GmailConnector {
 impl MailConnector for GmailConnector {
     async fn connect(&self, credentials: &Credentials) -> Result<Box<dyn MailSession>> {
         if !credentials.host.eq_ignore_ascii_case("imap.gmail.com") || credentials.port != 993 {
-            return Err(GrustError::new(ErrorCode::InvalidInput, "Se requiere imap.gmail.com:993"));
+            return Err(AltrboxError::new(
+                ErrorCode::InvalidInput,
+                "Se requiere imap.gmail.com:993",
+            ));
         }
         let config = tls_config()?;
         let name = "imap.gmail.com".try_into().map_err(|_| network())?;
@@ -117,25 +120,28 @@ pub(crate) async fn command<T>(
     timed(duration, async { future.await.map_err(|error| classify(error, false)) }).await
 }
 
-pub(crate) fn network() -> GrustError {
-    GrustError::new(ErrorCode::Network, "No se pudo completar la comunicación con Gmail")
+pub(crate) fn network() -> AltrboxError {
+    AltrboxError::new(ErrorCode::Network, "No se pudo completar la comunicación con Gmail")
 }
 
-pub(crate) fn classify(error: Error, login: bool) -> GrustError {
+pub(crate) fn classify(error: Error, login: bool) -> AltrboxError {
     if let Error::No(response) | Error::Bad(response) = &error {
         let response = response.to_ascii_lowercase();
         if ["too many simultaneous connections", "throttled", "overquota"]
             .iter()
             .any(|marker| response.contains(marker))
         {
-            return GrustError::new(ErrorCode::RateLimited, "Gmail limitó temporalmente el acceso");
+            return AltrboxError::new(
+                ErrorCode::RateLimited,
+                "Gmail limitó temporalmente el acceso",
+            );
         }
         if login && matches!(error, Error::No(_)) {
-            return GrustError::new(ErrorCode::AuthFailed, "Gmail rechazó las credenciales");
+            return AltrboxError::new(ErrorCode::AuthFailed, "Gmail rechazó las credenciales");
         }
     }
     if matches!(error, Error::Validate(_)) {
-        return GrustError::new(ErrorCode::InvalidInput, "Texto no válido para IMAP");
+        return AltrboxError::new(ErrorCode::InvalidInput, "Texto no válido para IMAP");
     }
     network()
 }

@@ -1,5 +1,5 @@
 [package]
-name = "grust-engine"
+name = "altrbox-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-grust-core.workspace = true
+altrbox-core.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -16,9 +16,9 @@ uuid.workspace = true
 [dev-dependencies]
 async-trait.workspace = true
 # Solo para la prueba de principio a fin.
-grust-content.workspace = true
-grust-mail = { workspace = true, features = ["testing"] }
-grust-store.workspace = true
+altrbox-content.workspace = true
+altrbox-mail = { workspace = true, features = ["testing"] }
+altrbox-store.workspace = true
 tempfile.workspace = true
-grust-core = { workspace = true, features = ["fakes"] }
+altrbox-core = { workspace = true, features = ["fakes"] }
 tokio = { workspace = true, features = ["test-util"] }

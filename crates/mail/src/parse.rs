@@ -1,8 +1,8 @@
-use async_imap::imap_proto::{AttributeValue, MessageSection, SectionPath};
-use grust_core::{
+use altrbox_core::{
     error::Result,
     types::{RemoteFlags, RemoteMessage, UnsubscribeHeaders},
 };
+use async_imap::imap_proto::{AttributeValue, MessageSection, SectionPath};
 use mail_parser::{HeaderForm, HeaderName, MessageParser};
 
 use crate::connect::network;

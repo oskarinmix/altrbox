@@ -6,7 +6,7 @@
 
 <main>
   <h1>{t("Add your Gmail account", "Añade tu cuenta de Gmail")}</h1>
-  <p>{t("Grust groups your mail by sender so you can clean it up. It never deletes anything permanently.", "Grust agrupa tu correo por remitente para que lo limpies. Nunca borra nada de forma definitiva.")}</p>
+  <p>{t("Altrbox groups your mail by sender so you can clean it up. It never deletes anything permanently.", "Altrbox agrupa tu correo por remitente para que lo limpies. Nunca borra nada de forma definitiva.")}</p>
   <AccountForm />
   <LanguageSelect />
 </main>

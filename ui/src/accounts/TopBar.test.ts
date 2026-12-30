@@ -63,7 +63,7 @@ test("actualizar se ve trabajando hasta que termina", async () => {
   expect(working).toHaveAttribute("aria-busy", "true");
   expect(await screen.findByText(/^Actualizado \d/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Actualizar" })).toBeEnabled();
-  // También cuando la empieza Grust por su cuenta.
+  // También cuando la empieza Altrbox por su cuenta.
   backend.emit({ type: "syncStatus", accountId: 1, running: true, error: null });
   expect(await screen.findByRole("button", { name: "Actualizando…" })).toBeInTheDocument();
 });
@@ -115,7 +115,7 @@ test("quitar pide confirmación y aclara que Gmail no se toca", async () => {
   expect(screen.getByRole("dialog", { name: "Quitar cuenta" })).toHaveTextContent("En Gmail no se toca nada");
   expect(screen.getByRole("dialog")).toHaveTextContent("trabajo@gmail.com");
   expect(called(backend, "removeAccount")).toEqual([]);
-  await user.click(screen.getByRole("button", { name: "Quitar de Grust" }));
+  await user.click(screen.getByRole("button", { name: "Quitar de Altrbox" }));
   await vi.waitFor(() => expect(session.accounts.map((a) => a.id)).toEqual([1]));
   expect(called(backend, "removeAccount")).toEqual([[2]]);
   expect(await screen.findByRole("list", { name: "Cuentas" })).not.toHaveTextContent("trabajo@gmail.com");

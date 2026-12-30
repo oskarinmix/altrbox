@@ -11,6 +11,6 @@ pub mod sender;
 pub mod store_contract;
 pub mod types;
 
-pub use error::{ErrorCode, GrustError, Result};
+pub use error::{AltrboxError, ErrorCode, Result};
 pub use ports::*;
 pub use types::*;

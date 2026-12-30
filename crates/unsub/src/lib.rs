@@ -3,12 +3,12 @@
 mod headers;
 mod safe_http;
 
-use async_trait::async_trait;
-use grust_core::{
+use altrbox_core::{
     error::Result,
     ports::WebActions,
     types::{FetchedImage, UnsubscribeHeaders, UnsubscribeMethod},
 };
+use async_trait::async_trait;
 
 pub struct WebClient {
     http: safe_http::SafeHttp,

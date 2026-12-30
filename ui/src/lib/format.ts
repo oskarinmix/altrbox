@@ -59,8 +59,8 @@ const ERRORS: Record<ErrorCode, [en: string, es: string]> = {
     "No hay conexión con el servidor. Inténtalo de nuevo.",
   ],
   rate_limited: [
-    "Gmail asks to wait. Grust will retry.",
-    "Gmail pide esperar. Grust lo reintentará.",
+    "Gmail asks to wait. Altrbox will retry.",
+    "Gmail pide esperar. Altrbox lo reintentará.",
   ],
   all_mail_hidden: [
     "Turn on “Show in IMAP” for “All Mail” in the Gmail label settings.",
@@ -95,8 +95,8 @@ const ERRORS: Record<ErrorCode, [en: string, es: string]> = {
     "La acción ya no se puede cambiar.",
   ],
   blocked_url: [
-    "Grust blocked that address for security.",
-    "Grust bloqueó esa dirección por seguridad.",
+    "Altrbox blocked that address for security.",
+    "Altrbox bloqueó esa dirección por seguridad.",
   ],
   secrets_unavailable: [
     "The system keychain is not available.",
@@ -111,8 +111,8 @@ const ERRORS: Record<ErrorCode, [en: string, es: string]> = {
     "No se pudo guardar en este equipo.",
   ],
   internal: [
-    "Something failed inside Grust.",
-    "Algo falló dentro de Grust.",
+    "Something failed inside Altrbox.",
+    "Algo falló dentro de Altrbox.",
   ],
 };
 

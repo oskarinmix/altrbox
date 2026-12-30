@@ -7,7 +7,7 @@ mod text;
 
 use std::collections::HashMap;
 
-use grust_core::{AttachmentInfo, ContentRenderer, FetchedImage, RenderedMessage, Result};
+use altrbox_core::{AttachmentInfo, ContentRenderer, FetchedImage, RenderedMessage, Result};
 use mail_parser::{MessageParser, PartKind};
 
 use crate::html::{InlineImage, apply_fetched_images, rewrite_html, sanitize_html};

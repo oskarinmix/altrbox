@@ -1,5 +1,5 @@
 use super::{connect::login, parse::parse_headers};
-use grust_core::{error::ErrorCode, ports::MailSession, types::*};
+use altrbox_core::{error::ErrorCode, ports::MailSession, types::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
 fn script(steps: Vec<(&'static str, String)>) -> (DuplexStream, tokio::task::JoinHandle<()>) {

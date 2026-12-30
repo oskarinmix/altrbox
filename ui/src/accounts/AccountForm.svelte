@@ -49,7 +49,7 @@
 </script>
 
 <p>
-  {t("Grust signs in to Gmail with an", "Grust entra en Gmail con una")}
+  {t("Altrbox signs in to Gmail with an", "Altrbox entra en Gmail con una")}
   <strong>{t("app password", "contraseña de aplicación")}</strong>{t(", not your account password.", ", distinta de la de tu cuenta.")}
 </p>
 <ol>
@@ -81,9 +81,9 @@
   />
   <p class="muted">
     {#if persists}
-      {t("It is stored in the system keychain, not in Grust files.", "Se guarda en el llavero del sistema, no en los archivos de Grust.")}
+      {t("It is stored in the system keychain, not in Altrbox files.", "Se guarda en el llavero del sistema, no en los archivos de Altrbox.")}
     {:else}
-      {t("This computer has no keychain available: Grust does not save it and will ask for it every time it starts.", "Este equipo no tiene un llavero disponible: Grust no la guarda y la pedirá en cada inicio.")}
+      {t("This computer has no keychain available: Altrbox does not save it and will ask for it every time it starts.", "Este equipo no tiene un llavero disponible: Altrbox no la guarda y la pedirá en cada inicio.")}
     {/if}
     {t("You can revoke it in Google at any time.", "Puedes revocarla en Google cuando quieras.")}
   </p>

@@ -1,4 +1,4 @@
-//! Coordinación de cuentas, sincronización y acciones de Grust.
+//! Coordinación de cuentas, sincronización y acciones de Altrbox.
 
 mod changes;
 mod operations;
@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use grust_core::*;
+use altrbox_core::*;
 use tokio::{
     sync::{Mutex, MutexGuard, Notify, broadcast, watch},
     task::JoinHandle,
@@ -84,8 +84,8 @@ struct Inner {
     previews: Mutex<previews::Previews>,
 }
 
-fn error(code: ErrorCode, message: &str) -> GrustError {
-    GrustError::new(code, message)
+fn error(code: ErrorCode, message: &str) -> AltrboxError {
+    AltrboxError::new(code, message)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -459,7 +459,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grust_core::fakes::*;
+    use altrbox_core::fakes::*;
 
     #[tokio::test]
     async fn store_runs_on_blocking_pool() {

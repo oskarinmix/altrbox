@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use grust_core::{ContentRenderer, FetchedImage};
+use altrbox_core::{ContentRenderer, FetchedImage};
 
 use super::HtmlRenderer;
 
@@ -30,7 +30,7 @@ fn text_mail(text: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn render_html(html: &str) -> grust_core::RenderedMessage {
+fn render_html(html: &str) -> altrbox_core::RenderedMessage {
     renderer().render(&html_mail(html)).expect("render")
 }
 
@@ -229,11 +229,11 @@ fn cid_images_are_inlined_with_total_limit() {
          --rel\r\n\
          Content-Type: text/html; charset=utf-8\r\n\
          \r\n\
-         <p><img src=\"cid:logo@grust.test\" alt=\"logo\"></p>\r\n\
+         <p><img src=\"cid:logo@altrbox.test\" alt=\"logo\"></p>\r\n\
          --rel\r\n\
          Content-Type: image/png\r\n\
          Content-Transfer-Encoding: base64\r\n\
-         Content-ID: <logo@grust.test>\r\n\
+         Content-ID: <logo@altrbox.test>\r\n\
          \r\n\
          {png}\r\n\
          --rel--\r\n"
@@ -253,17 +253,17 @@ fn cid_images_are_inlined_with_total_limit() {
          --rel\r\n\
          Content-Type: text/html; charset=utf-8\r\n\
          \r\n\
-         <img src=\"cid:one@grust.test\" alt=\"1\"><img src=\"cid:two@grust.test\" alt=\"2\">\r\n\
+         <img src=\"cid:one@altrbox.test\" alt=\"1\"><img src=\"cid:two@altrbox.test\" alt=\"2\">\r\n\
          --rel\r\n\
          Content-Type: image/png\r\n\
          Content-Transfer-Encoding: base64\r\n\
-         Content-ID: <one@grust.test>\r\n\
+         Content-ID: <one@altrbox.test>\r\n\
          \r\n\
          {big_b64}\r\n\
          --rel\r\n\
          Content-Type: image/png\r\n\
          Content-Transfer-Encoding: base64\r\n\
-         Content-ID: <two@grust.test>\r\n\
+         Content-ID: <two@altrbox.test>\r\n\
          \r\n\
          {big_b64}\r\n\
          --rel--\r\n"

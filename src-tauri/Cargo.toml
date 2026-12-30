@@ -1,5 +1,5 @@
 [package]
-name = "grust"
+name = "altrbox"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,13 +11,13 @@ workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-grust-core.workspace = true
-grust-content.workspace = true
-grust-engine.workspace = true
-grust-mail.workspace = true
-grust-secrets.workspace = true
-grust-store.workspace = true
-grust-unsub.workspace = true
+altrbox-core.workspace = true
+altrbox-content.workspace = true
+altrbox-engine.workspace = true
+altrbox-mail.workspace = true
+altrbox-secrets.workspace = true
+altrbox-store.workspace = true
+altrbox-unsub.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde.workspace = true

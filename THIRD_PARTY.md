@@ -1,6 +1,6 @@
 # Bibliotecas de terceros
 
-Grust se distribuye bajo Apache-2.0. Este archivo recoge las bibliotecas principales y su licencia. No hay código copiado de otros clientes de correo en esta etapa; si más adelante se reutiliza algo, conservará su aviso y se añadirá aquí.
+Altrbox se distribuye bajo Apache-2.0. Este archivo recoge las bibliotecas principales y su licencia. No hay código copiado de otros clientes de correo en esta etapa; si más adelante se reutiliza algo, conservará su aviso y se añadirá aquí.
 
 Las versiones exactas están en `Cargo.lock`, `package-lock.json` y `ui/package-lock.json`.
 
@@ -31,7 +31,7 @@ Las versiones exactas están en `Cargo.lock`, `package-lock.json` y `ui/package-
 
 `keyring` 4 usa almacenes nativos: Keychain Services en macOS, Credential Manager en Windows y Secret Service en Linux.
 
-`cssparser` y algunas dependencias transitivas (por ejemplo `selectors`, a través de Tauri) usan MPL-2.0. Esa licencia cubre esos archivos, no el código de Grust.
+`cssparser` y algunas dependencias transitivas (por ejemplo `selectors`, a través de Tauri) usan MPL-2.0. Esa licencia cubre esos archivos, no el código de Altrbox.
 
 ## Interfaz y herramientas
 
