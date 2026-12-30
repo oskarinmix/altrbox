@@ -161,10 +161,12 @@ fn fifty_thousand_messages_stay_responsive() {
     let count_time = started.elapsed();
     eprintln!("count_messages (11 scopes): {count_time:?}");
     assert_eq!(counts, [50_000, 2_000, 4_000, 8_000, 16_000, 50_000, 0, 0, 0, 0, 0]);
-    assert!(count_time < Duration::from_millis(200), "count_messages took {count_time:?}");
+    // The debug build is several times slower, and shared CI machines slower still: there it only
+    // guards against a query that stops using its index.
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 1_500 } else { 200 });
+    assert!(count_time < limit, "count_messages took {count_time:?}");
 
     if !cfg!(debug_assertions) {
-        let limit = Duration::from_millis(200);
         assert!(address_time < limit, "list_senders by address took {address_time:?}");
         assert!(domain_time < limit, "list_senders by domain took {domain_time:?}");
         assert!(search_time < limit, "list_senders with search took {search_time:?}");
