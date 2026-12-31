@@ -183,11 +183,15 @@ impl Engine {
                     let ids: HashSet<_> = ids.into_iter().collect();
                     rows.retain(|row| ids.contains(&row.id));
                 }
-                SelectionTarget::Senders { group_by, keys } => {
+                SelectionTarget::Senders { group_by, keys, picked } => {
                     let keys: HashSet<_> = keys.into_iter().collect();
-                    rows.retain(|row| match group_by {
-                        GroupBy::Address => keys.contains(&row.address),
-                        GroupBy::Domain => keys.contains(&sender::domain_key(&row.address)),
+                    let picked: HashSet<_> = picked.into_iter().collect();
+                    rows.retain(|row| {
+                        picked.contains(&row.id)
+                            || match group_by {
+                                GroupBy::Address => keys.contains(&row.address),
+                                GroupBy::Domain => keys.contains(&sender::domain_key(&row.address)),
+                            }
                     });
                 }
             }

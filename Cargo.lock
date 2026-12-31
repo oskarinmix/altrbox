@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-content",
  "altrbox-core",
@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-content"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-core",
  "ammonia",
@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "psl",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-content",
  "altrbox-core",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-mail"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-core",
  "async-imap",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-secrets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-core",
  "keyring",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-core",
  "rusqlite",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "altrbox-unsub"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "altrbox-core",
  "async-trait",

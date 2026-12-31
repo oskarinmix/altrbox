@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
   import Logo from "../brand/Logo.svelte";
-  import type { AppError, GroupBy, MessageRow, MessageSearch, TrashSelection } from "../lib/api";
+  import type { AppError, GroupBy, MailScope, MessageRow, MessageSearch, MessageSelection } from "../lib/api";
   import { categoryName, errorText, formatCount, formatDate, formatTime, periodTitle } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
@@ -27,28 +26,23 @@
   let exclude = $state(false);
   /** A new object each time the search changes. */
   const filter = $derived<MessageSearch | null>(search ? { text: search, exclude } : null);
-  /** Selected ids and each one's address: some may be beyond what is loaded in `rows`. */
-  const checked = new SvelteMap<number, string>();
-  /** Starred emails that "Select all" left out. */
-  let starred = $state(0);
-  let marking = $state(false);
+  /** Some may be beyond what is loaded in `rows`. */
+  const checked = session.picked;
+  let pickingAll = $state(false);
   let reading = $state.raw<MessageRow | null>(null);
   let scroller = $state<HTMLDivElement>();
   let latest = 0;
   let shown: string | null = null;
   let filtered: MessageSearch | null = null;
 
-  type Scope = Omit<TrashSelection, "target">;
-  type Senders = { groupBy: GroupBy; keys: string[] };
-  type Chosen = Scope & { target: ({ type: "senders" } & Senders) | { type: "messages"; ids: number[] } };
-  let trash = $state.raw<Chosen | null>(null);
-  let labeling = $state.raw<{ chosen: Chosen; count: number } | null>(null);
+  let trash = $state.raw<MessageSelection | null>(null);
+  let labeling = $state.raw<{ chosen: MessageSelection; count: number } | null>(null);
   let busy = $state(false);
   /** `undo`: reverts what the notice says. */
   type Notice = { text: string; failed?: boolean; undo?: () => void };
   let notice = $state.raw<Notice | null>(null);
   let ruling = $state.raw<{ senders: string[]; search: MessageSearch | null; block: boolean } | null>(null);
-  let unsubscribe = $state.raw<(Scope & Senders) | null>(null);
+  let unsubscribe = $state.raw<(MailScope & { groupBy: GroupBy; keys: string[] }) | null>(null);
 
   /** With no sender chosen, periods and categories show everyone's (`null`). */
   const source = $derived.by(() => {
@@ -61,7 +55,7 @@
   const view = $derived(
     source === undefined ? null : JSON.stringify([source.key, everyone || source.groupBy, session.view]),
   );
-  /** With a filter, everything refers to the visible list, not the selected senders. */
+  /** With a filter, everything refers to the visible list, not the selected senders, until an email is checked. */
   const filtering = $derived(source !== undefined && filter !== null);
   /** The typed result is not shown yet: the action would hit other emails. */
   const settling = $derived(term.trim() !== search || (filtering && loading && rows.length === 0));
@@ -69,17 +63,19 @@
     session.selected.length > 0 && !filtering ? session.selected : session.focused ? [session.focused] : [],
   );
   const chosenCount = $derived(chosen.reduce((sum, group) => sum + group.count, 0));
+  /** The buttons act on everything checked on both sides. */
+  const marking = $derived(checked.size > 0 || (session.selected.length > 0 && !filtering));
   const unsubscribable = $derived(chosen.filter((group) => group.canUnsubscribe));
 
   /** Emails the buttons affect: the open one, the selected, the matches or the senders'. */
   const affected = $derived(
-    reading ? 1 : checked.size > 0 ? checked.size : chosen.length === 0 || settling ? 0 : filtering ? total : chosenCount,
+    reading ? 1 : checked.size > 0 ? session.markedCount : chosen.length === 0 || settling ? 0 : filtering ? total : chosenCount,
   );
 
   /** For rules: the chosen senders, or those of the chosen emails. Not the unknown one. */
   const ruleSenders = $derived.by(() => {
     const keys = chosen.length > 0
-      ? session.sendersOf(chosen).keys
+      ? [...session.sendersOf(chosen).keys, ...(session.selected.length > 0 && !filtering && !reading ? checked.values() : [])]
       : reading ? [reading.address] : [...checked.values()];
     return [...new Set(keys.filter(Boolean))];
   });
@@ -93,8 +89,11 @@
     [session.period && periodTitle(session.period), session.category && categoryName(session.category)].filter(Boolean).join(" · "),
   );
   const title = $derived.by(() => {
-    if (session.selected.length > 0 && !filtering)
-      return `${formatCount(chosen.length)} ${chosen.length === 1 ? t("sender", "remitente") : t("senders", "remitentes")} · ${emails(chosenCount)}`;
+    const senders = session.selected.length;
+    if (senders > 0 && marking) {
+      const loose = checked.size === 0 ? "" : ` + ${formatCount(checked.size)} ${checked.size === 1 ? t("single email", "correo suelto") : t("single emails", "correos sueltos")}`;
+      return `${formatCount(senders)} ${senders === 1 ? t("sender", "remitente") : t("senders", "remitentes")}${loose} · ${emails(session.markedCount)}`;
+    }
     return session.focused ? nameOf(session.focused) : place;
   });
 
@@ -128,24 +127,18 @@
   /** Not the starred ones: those selected one by one are sent even if starred. */
   async function markAll() {
     const [list, wanted] = [view, filter];
-    marking = true;
+    pickingAll = true;
     failure = null;
     try {
       const all = rows.length < total ? await everything() : rows;
       if (list !== view || wanted !== filter) return;
-      const plain = all.filter((row) => !row.flagged);
-      for (const row of plain) checked.set(row.id, row.address);
-      starred = all.filter((row) => row.flagged && !checked.has(row.id)).length;
+      session.pick(all.filter((row) => !row.flagged));
+      session.starred = all.filter((row) => row.flagged && !checked.has(row.id)).length;
     } catch (error) {
       if (list === view && wanted === filter) failure = errorText(error);
     } finally {
-      marking = false;
+      pickingAll = false;
     }
-  }
-
-  function unmark() {
-    checked.clear();
-    starred = 0;
   }
 
   /** Requests the already loaded pages again. */
@@ -220,7 +213,7 @@
         }
         rows = [];
         total = 0;
-        unmark();
+        session.unpick();
         reading = null;
         if (scroller) scroller.scrollTop = 0;
       }
@@ -243,17 +236,11 @@
     if (!failure && box.scrollHeight - box.scrollTop - box.clientHeight < 200 && box.scrollTop > 0) void more();
   }
 
-  function target(): Chosen {
-    return {
-      ...session.scope,
-      search: reading || checked.size > 0 ? null : filter,
-      // With an email open the action applies only to it.
-      target: reading
-        ? { type: "messages", ids: [reading.id] }
-        : checked.size > 0
-          ? { type: "messages", ids: [...checked.keys()] }
-          : { type: "senders", ...session.sendersOf(chosen) },
-    };
+  function target(): MessageSelection {
+    // With an email open the action applies only to it.
+    if (reading) return { ...session.scope, search: null, target: { type: "messages", ids: [reading.id] } };
+    if (marking) return session.marks;
+    return { ...session.scope, search: filter, target: { type: "senders", ...session.sendersOf(chosen), picked: [] } };
   }
 
   /** `work` returns the final notice. Repeating any of these actions has no new effect. */
@@ -312,7 +299,7 @@
     // Blocked mail leaves the list: selections are useless now.
     if (blocked) {
       if (!filtering) session.selected = [];
-      unmark();
+      session.unpick();
       reading = null;
     }
   }
@@ -357,14 +344,14 @@
       reading = null;
       return;
     }
-    if (!filtering) session.selected = [];
-    unmark();
+    if (marking) session.selected = [];
+    session.unpick();
   }
 
   function unsubscribeClosed(alsoTrash: boolean) {
     const { groupBy, keys, ...scope } = unsubscribe!;
     unsubscribe = null;
-    if (alsoTrash) trash = { ...scope, target: { type: "senders", groupBy, keys } };
+    if (alsoTrash) trash = { ...scope, search: null, target: { type: "senders", groupBy, keys, picked: [] } };
   }
 
   async function closeReader() {
@@ -418,7 +405,7 @@
       <div class={["actions", { filtering }]}>
         <button class="danger" onclick={() => (trash = target())} disabled={affected === 0}>
           <Icon name="trash" />
-          {reading ? t("Move this one to trash", "Mandar este a la papelera") : checked.size > 0 ? t(`Move ${formatCount(checked.size)} to trash`, `Mandar ${formatCount(checked.size)} a la papelera`) : filtering ? t("Move matches to trash", "Mandar lo encontrado a la papelera") : t("Move to trash", "A la papelera")}
+          {reading ? t("Move this one to trash", "Mandar este a la papelera") : checked.size > 0 ? t(`Move ${formatCount(session.markedCount)} to trash`, `Mandar ${formatCount(session.markedCount)} a la papelera`) : filtering ? t("Move matches to trash", "Mandar lo encontrado a la papelera") : t("Move to trash", "A la papelera")}
         </button>
         <button onclick={() => (labeling = { chosen: target(), count: affected })} disabled={affected === 0 || busy}>
           <Icon name="tag" /> {t("Label", "Etiquetar")}
@@ -441,7 +428,7 @@
         {/if}
         <button onclick={() => setSeen(false)} disabled={affected === 0 || busy} aria-label={t("Mark as not opened", "Marcar como no abiertos")} title={t("Mark as not opened", "Marcar como no abiertos")}><Icon name="mail" /></button>
         {#if unsubscribable.length > 0}
-          <button onclick={() => (unsubscribe = { ...session.scope, search: null, ...session.sendersOf(unsubscribable) })} title={t("Unsubscribe", "Darse de baja")}>
+          <button onclick={() => (unsubscribe = { ...session.scope, ...session.sendersOf(unsubscribable) })} title={t("Unsubscribe", "Darse de baja")}>
             <Icon name="mailOff" /> <span class="word">{t("Unsubscribe", "Darse de baja")}</span>
           </button>
         {/if}
@@ -457,14 +444,14 @@
             <Icon name="search" />
             <input type="search" bind:value={term} placeholder={t("Search by subject or sender", "Buscar por asunto o remitente")} aria-label={t("Search these emails", "Buscar en estos correos")} />
           </span>
-          <button onclick={markAll} disabled={marking || settling || total === 0}>
+          <button onclick={markAll} disabled={pickingAll || settling || total === 0}>
             <Icon name="check" /> {filtering ? t("Select all matches", "Marcar todo lo encontrado") : t("Select all", "Marcar todos")}
           </button>
           {#if checked.size > 0}
-            <button onclick={unmark}><Icon name="close" /> {t("Unselect", "Desmarcar")}</button>
+            <button onclick={() => session.unpick()}><Icon name="close" /> {t("Unselect", "Desmarcar")}</button>
           {/if}
-          {#if starred > 0}
-            <span class="muted num" role="note">{t(`${formatCount(starred)} starred left out`, `${formatCount(starred)} ${starred === 1 ? "destacado" : "destacados"} sin marcar`)}</span>
+          {#if session.starred > 0}
+            <span class="muted num" role="note">{t(`${formatCount(session.starred)} starred left out`, `${formatCount(session.starred)} ${session.starred === 1 ? "destacado" : "destacados"} sin marcar`)}</span>
           {/if}
         </div>
       {/if}
@@ -483,7 +470,7 @@
                   type="checkbox"
                   aria-label={t(`Select “${subject(row)}”`, `Marcar «${subject(row)}»`)}
                   checked={checked.has(row.id)}
-                  onchange={(event) => (event.currentTarget.checked ? checked.set(row.id, row.address) : checked.delete(row.id))}
+                  onchange={(event) => (event.currentTarget.checked ? session.pick([row]) : checked.delete(row.id))}
                 />
                 <button data-id={row.id} onclick={() => (reading = row)}>
                   {#if row.seen}<span class="dot"></span>{:else}<span class="dot new" role="img" aria-label={t("Not opened", "Sin abrir")} title={t("Not opened", "Sin abrir")}></span>{/if}

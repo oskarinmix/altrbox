@@ -16,6 +16,8 @@ struct Expiring<T> {
 pub(super) struct FrozenTrash {
     ids: Vec<MessageId>,
     include_flagged: bool,
+    /// These go even if starred.
+    picked: HashSet<MessageId>,
     transactional: HashSet<MessageId>,
 }
 
@@ -26,6 +28,7 @@ fn expired() -> AltrboxError {
 impl Engine {
     pub async fn preview_trash(&self, selection: TrashSelection) -> Result<TrashPreview> {
         let include_flagged = selection.includes_flagged();
+        let picked = selection.target.picked().iter().copied().collect();
         let targets = self.store(move |store| store.select_trash_targets(&selection)).await?;
         let mut senders = BTreeMap::new();
         let mut ids = Vec::new();
@@ -61,7 +64,7 @@ impl Engine {
             preview_id.clone(),
             Expiring {
                 deadline: now + self.inner.config.preview_ttl,
-                payload: FrozenTrash { ids, transactional, include_flagged },
+                payload: FrozenTrash { ids, transactional, include_flagged, picked },
             },
         );
         Ok(TrashPreview {
@@ -118,13 +121,19 @@ impl Engine {
                     target: TrashTarget::Messages { ids: frozen.ids.clone() },
                 })?;
                 if visible.messages.len() != frozen.ids.len()
-                    || visible.messages.iter().any(|row| row.flagged && !frozen.include_flagged)
+                    || visible.messages.iter().any(|row| {
+                        row.flagged && !frozen.include_flagged && !frozen.picked.contains(&row.id)
+                    })
                 {
                     return Err(expired());
                 }
+                // The operation has a single flag: with starred emails picked one by one, an
+                // email of the groups starred from here on is no longer skipped.
+                let include_flagged =
+                    frozen.include_flagged || visible.messages.iter().any(|row| row.flagged);
                 store.create_operation(&NewOperation {
                     message_ids: frozen.ids,
-                    include_flagged: frozen.include_flagged,
+                    include_flagged,
                     created_at,
                     execute_after: created_at
                         .saturating_add(i64::try_from(delay.as_secs()).unwrap_or(i64::MAX)),

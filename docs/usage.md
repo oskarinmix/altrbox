@@ -72,15 +72,17 @@ Select an email to read it. Altrbox downloads it and marks it as opened in Gmail
 
 The box **Search by subject or sender** narrows the list you are looking at. Choose **Contains** or **Does not contain**. All the words must match; capitals and accents are ignored. It searches the subject, sender name and address, **not the body** of the emails.
 
-While a filter is on, actions apply to what was found.
+While a filter is on and no email is ticked, actions on the right apply only to what was found.
 
 ### Select emails
 
 Tick emails one by one, or use **Select all** (**Select all matches** when filtering). It covers the whole list, including rows not loaded yet, and leaves starred emails unticked. **Unselect** clears the ticks.
 
+Ticks on both sides add up: with two senders ticked on the left and two emails of a third ticked on the right, every action takes both senders whole plus those two emails. The button shows the total. If you tick emails of a sender that was ticked whole, its own tick is removed and only those emails count; ticking the sender again takes it whole. Opening another sender clears the emails you had ticked.
+
 ## Move to trash
 
-1. Choose senders or emails, then select **Move to trash**.
+1. Choose senders or emails, then select **Move to trash**. The button on the left takes everything ticked on both sides, even while you read an email or search.
 2. For whole senders, choose which emails: **All**, **All except the most recent of each sender** (or domain), or **Older than a date** (only in **All mail**). Tick **Include starred** if you want starred ones too.
 3. Check the total and the list of senders.
 4. Confirm.

@@ -103,7 +103,9 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
   };
   const selected = ({ accountIds, inboxOnly, category, since, search, target }: MessageSelection) =>
     visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) =>
-      target.type === "messages" ? target.ids.includes(m.id) : target.keys.includes(keyOf(m.address, target.groupBy)),
+      target.type === "messages"
+        ? target.ids.includes(m.id)
+        : target.picked.includes(m.id) || target.keys.includes(keyOf(m.address, target.groupBy)),
     );
   /** Like `rules::clean_rule`, without knowing the public suffixes. */
   const cleanRule = (draft: RuleDraft): RuleDraft => {
@@ -251,8 +253,10 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
       `<p>Con imágenes</p><img alt="Foto" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">`,
     async previewTrash({ accountIds, inboxOnly, category, since, search, target }) {
       const seen = new Map<string, number>();
+      const picked = target.type === "messages" ? target.ids : target.picked;
       const chosen = visible(accountIds, inboxOnly, category, since).filter(finder(search)).filter((m) => {
-        if (target.type === "messages") return target.ids.includes(m.id);
+        if (picked.includes(m.id)) return true;
+        if (target.type === "messages") return false;
         const key = keyOf(m.address, target.groupBy);
         if (!target.keys.includes(key)) return false;
         seen.set(key, (seen.get(key) ?? 0) + 1);
@@ -261,8 +265,8 @@ export function createMockBackend(options: MockOptions = {}): MockBackend {
         return scope.type === "all" || m.date < scope.date;
       });
       const unprotected = chosen.filter((m) => !protectedSenders.has(m.address));
-      const allowFlagged = target.type === "messages" || target.includeFlagged;
-      const final = unprotected.filter((m) => allowFlagged || !m.flagged);
+      const allowFlagged = target.type === "senders" && target.includeFlagged;
+      const final = unprotected.filter((m) => allowFlagged || !m.flagged || picked.includes(m.id));
       const senders: TrashPreview["senders"] = [];
       for (const m of final) {
         const sender = senders.find((s) => s.accountId === m.accountId && s.address === m.address);

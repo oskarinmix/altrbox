@@ -107,8 +107,9 @@ export type TrashScope =
   | { type: "all" }
   | { type: "keepLatest"; count: number }
   | { type: "olderThan"; date: number };
+/** `picked`: emails of other senders chosen one by one. They go too, whatever the scope and even if starred. */
 export type TrashTarget =
-  | { type: "senders"; groupBy: GroupBy; keys: string[]; scope: TrashScope; includeFlagged: boolean }
+  | { type: "senders"; groupBy: GroupBy; keys: string[]; scope: TrashScope; includeFlagged: boolean; picked: number[] }
   | { type: "messages"; ids: number[] };
 export interface TrashSelection {
   accountIds: number[] | null;
@@ -125,7 +126,7 @@ export interface MessageSelection {
   category: Category | null;
   since: number | null;
   search: MessageSearch | null;
-  target: { type: "senders"; groupBy: GroupBy; keys: string[] } | { type: "messages"; ids: number[] };
+  target: { type: "senders"; groupBy: GroupBy; keys: string[]; picked: number[] } | { type: "messages"; ids: number[] };
 }
 /** Applied to incoming emails, in all accounts, while Altrbox is open. */
 export interface RuleDraft {

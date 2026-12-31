@@ -58,6 +58,7 @@ pub fn trash(keys: &[&str], scope: TrashScope) -> TrashSelection {
             keys: keys.iter().map(|k| k.to_string()).collect(),
             scope,
             include_flagged: false,
+            picked: vec![],
         },
     }
 }
@@ -535,6 +536,18 @@ fn trash_selection(store: &dyn Store) {
         target: TrashTarget::Messages { ids: vec![flagged] },
     };
     assert_eq!(uids(store, &picked), [3]);
+
+    // Whole senders plus emails of another picked one by one: those ignore scope and star.
+    let mut both = trash(&["b@tienda.com"], TrashScope::OlderThan { date: 0 });
+    let TrashTarget::Senders { picked: extra, .. } = &mut both.target else { unreachable!() };
+    extra.push(flagged);
+    assert_eq!(uids(store, &both), [3]);
+    let TrashTarget::Senders { scope, .. } = &mut both.target else { unreachable!() };
+    *scope = TrashScope::All;
+    let targets = store.select_trash_targets(&both).unwrap();
+    let mut chosen: Vec<_> = targets.messages.iter().map(|m| m.uid).collect();
+    chosen.sort_unstable();
+    assert_eq!((chosen, targets.skipped_flagged), (vec![3, 4], 0));
 
     store.set_protected(&["a@tienda.com".into()], true).unwrap();
     let targets = store.select_trash_targets(&picked).unwrap();

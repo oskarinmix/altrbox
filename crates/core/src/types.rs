@@ -342,11 +342,22 @@ pub enum TrashTarget {
         keys: Vec<String>,
         scope: TrashScope,
         include_flagged: bool,
+        /// Emails of other senders picked one by one: they go too, whatever the scope
+        /// and even if starred.
+        picked: Vec<MessageId>,
     },
     /// Picked one by one: includes starred ones, because the user chose them.
-    Messages {
-        ids: Vec<MessageId>,
-    },
+    Messages { ids: Vec<MessageId> },
+}
+
+impl TrashTarget {
+    /// Those the user chose one by one.
+    pub fn picked(&self) -> &[MessageId] {
+        match self {
+            Self::Senders { picked, .. } => picked,
+            Self::Messages { ids } => ids,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -502,8 +513,15 @@ pub struct MessageSelection {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum SelectionTarget {
-    Senders { group_by: GroupBy, keys: Vec<String> },
-    Messages { ids: Vec<MessageId> },
+    Senders {
+        group_by: GroupBy,
+        keys: Vec<String>,
+        /// Emails of other senders picked one by one.
+        picked: Vec<MessageId>,
+    },
+    Messages {
+        ids: Vec<MessageId>,
+    },
 }
 
 // ---------- Rules ----------

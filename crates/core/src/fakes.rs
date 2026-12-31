@@ -685,8 +685,9 @@ impl Store for FakeStore {
             if !found(&m.row) {
                 continue;
             }
-            let chosen = match &s.target {
-                TrashTarget::Messages { ids } => ids.contains(&m.row.id),
+            let picked = s.target.picked().contains(&m.row.id);
+            let in_group = match &s.target {
+                TrashTarget::Messages { .. } => false,
                 TrashTarget::Senders { group_by, keys, scope, .. } => {
                     let key = key_of(&m.row.address, *group_by);
                     keys.contains(&key) && {
@@ -700,10 +701,10 @@ impl Store for FakeStore {
                     }
                 }
             };
-            if !chosen {
+            if !picked && !in_group {
             } else if d.protected.contains(&m.row.address) {
                 out.skipped_protected += 1;
-            } else if m.row.flagged && !s.includes_flagged() {
+            } else if m.row.flagged && !picked && !s.includes_flagged() {
                 out.skipped_flagged += 1;
             } else {
                 out.messages.push(m.row.clone());

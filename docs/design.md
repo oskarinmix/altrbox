@@ -70,7 +70,7 @@ Each stage ends with a usable app.
 ```
 
 - The list shows name, address, count, unread, size, date of the last email and whether unsubscribing is possible.
-- One or more senders can be selected, and single emails within each.
+- One or more senders can be selected, and single emails of another one. Both add up: every action takes the whole senders plus the single emails. A sender is selected whole or by its emails, never both; the last choice wins. "Move to trash" is on both sides.
 - "All accounts" merges them. A sender present in several appears once, with the breakdown per account.
 - **[proposal]** Grouping is by exact address. The domain view joins, for example, `news@shop.com` and `offers@shop.com`. Personal mail domains such as `gmail.com` are never joined.
 - A domain with more than one address expands into subgroups. They are selected, protected and trashed separately. Selecting the domain equals selecting all; removing one leaves the rest.
@@ -78,7 +78,7 @@ Each stage ends with a usable app.
 - A sender, domain or address can be pinned: it comes first in any order. Pinning does not protect.
 - Accounts are added, reconnected, removed and chosen in Settings. If only one of several is shown, the top bar says so.
 - "Refresh" shows that it is working, the time it last finished and the reason if it fails.
-- A group's email list can be filtered by words of the subject or sender: those containing all of them or, with "Does not contain", exactly the others. With a filter, "Move to trash" sends only what was found; the store applies it. The text of emails is not searched, because it is not saved. "Select all" covers the whole list, including rows not loaded, and leaves out starred ones.
+- A group's email list can be filtered by words of the subject or sender: those containing all of them or, with "Does not contain", exactly the others. With a filter and no email selected, the right side's "Move to trash" sends only what was found; the store applies it. The text of emails is not searched, because it is not saved. "Select all" covers the whole list, including rows not loaded, and leaves out starred ones.
 - What can be trashed can also be labelled, with an existing label or a new one created in Gmail. Labelling neither moves nor deletes: it also reaches starred and protected mail, and repeating it duplicates nothing. System names (`\Trash`, `[Gmail]/…`) are rejected because they would move mail. Altrbox neither stores nor shows each email's labels.
 - Opened emails have a shaded background and dimmed text; unopened ones are bold with a dot. It is Gmail's read flag, so both agree. The same selection can be marked opened or not opened in Gmail. Marking the email being read as not opened returns to the list.
 - Gmail's categories (Primary, Promotions, Social, Updates, Forums) limit both lists and every action, in periods and in all mail, with any grouping. Without a chosen sender, the right side lists everyone's mail. Gmail does not give them as labels: they are requested with `X-GM-RAW "category:…"` on each sync, and whatever is in none is Primary. What is not yet classified only shows in "All". If Gmail rejects the query, sync continues without categories.

@@ -16,7 +16,7 @@ const NEWS = "news@tienda.example";
 function setup(
   keys = [SHOP],
   backend = createMockBackend(),
-  target: ComponentProps<typeof TrashDialog>["target"] = { type: "senders", groupBy: "address", keys },
+  target: ComponentProps<typeof TrashDialog>["target"] = { type: "senders", groupBy: "address", keys, picked: [] },
 ) {
   const onclose = vi.fn();
   const ondone = vi.fn();

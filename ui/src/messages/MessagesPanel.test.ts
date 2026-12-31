@@ -79,6 +79,42 @@ test("with emails selected the action sends only those, then clears the selectio
   expect(boxes().filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0);
 });
 
+test("whole senders and emails ticked in another one go together", async () => {
+  const { backend, session, group, user } = await setup(PEOPLE);
+  session.selected = [group(NEWS)];
+  await waitFor(() => expect(rows()).toHaveLength(9));
+  await user.click(boxes()[0]!);
+  await user.click(boxes()[1]!);
+  expect(screen.getByRole("heading")).toHaveTextContent("1 remitente + 2 correos sueltos · 32 correos");
+  await user.click(screen.getByRole("button", { name: "Marcar como abiertos" }));
+  const ids = [...session.picked.keys()];
+  const [marked] = backend.calls.find((c) => c.method === "setSeen")!.args as [MessageSelection];
+  expect(marked.target).toEqual({ type: "senders", groupBy: "address", keys: [NEWS], picked: ids });
+  await user.click(screen.getByRole("button", { name: "Mandar 32 a la papelera" }));
+  const dialog = await screen.findByRole("dialog");
+  // One of the sender's is starred and stays.
+  await within(dialog).findByText(/Total: 31 correos/);
+  expect(within(dialog).getByText(/Más 2 correos que marcaste sueltos/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Mandar 31 a la papelera" }));
+  await waitFor(() => expect(rows()).toHaveLength(7));
+  expect(session.markedCount).toBe(0);
+  const left = await groups(backend);
+  expect(left.find((g) => g.key === NEWS)?.count).toBe(1);
+});
+
+test("matches ticked with a filter join the whole senders; without ticks only the matches go", async () => {
+  const { backend, session, group, user } = await setup(SHOP);
+  session.selected = [group(NEWS)];
+  await user.type(await screen.findByRole("searchbox"), "invierno");
+  await screen.findByRole("button", { name: "Mandar lo encontrado a la papelera" });
+  await user.click(await screen.findByRole("button", { name: "Marcar todo lo encontrado" }));
+  await waitFor(() => expect(session.picked.size).toBeGreaterThan(0));
+  expect(session.selected.map((g) => g.key)).toEqual([NEWS]);
+  await user.click(screen.getByRole("button", { name: `Mandar ${30 + session.picked.size} a la papelera` }));
+  const selection = backend.calls.find((c) => c.method === "previewTrash")!.args[0] as TrashSelection;
+  expect(selection).toMatchObject({ search: null, target: { type: "senders", keys: [NEWS], picked: [...session.picked.keys()] } });
+});
+
 test("on a new revision reloads and keeps the checks of those still there", async () => {
   const { backend, session, user } = await setup();
   await waitFor(() => expect(rows()).toHaveLength(100));

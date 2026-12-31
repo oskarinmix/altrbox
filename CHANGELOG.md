@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-31
+
+### Added
+
+- A **Move to trash** button above the sender list. It takes everything ticked on both sides.
+
+### Fixed
+
+- With senders ticked on the left and emails ticked on the right, actions reached only the emails. Now they take the whole senders plus those emails.
+
 ## [0.1.0] - 2026-12-29
 
 The first version.

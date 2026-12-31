@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import type { SenderGroup, SenderQuery, SenderSort } from "../lib/api";
+  import type { MessageSelection, SenderGroup, SenderQuery, SenderSort } from "../lib/api";
   import { categories, categoryName, errorText, formatCount } from "../lib/format";
   import Icon from "../lib/Icon.svelte";
   import { useSession, type SenderEntry } from "../lib/session.svelte";
   import { t } from "../lib/locale.svelte";
+  import TrashDialog from "../messages/TrashDialog.svelte";
   import SenderRow from "./SenderRow.svelte";
 
   const PAGE = 100;
@@ -25,6 +26,7 @@
   let descending = $state(true);
   /** Only those rarely opened. */
   let suggested = $state(false);
+  let trash = $state.raw<MessageSelection | null>(null);
 
   let groups = $state.raw<SenderGroup[]>([]);
   let totalGroups = $state(0);
@@ -238,25 +240,31 @@
     const others = session.selected.filter((g) => g.key !== entry.key && g.parent !== entry.key);
     const domain = groups.find((g) => g.key === entry.parent);
     if (!domain) {
-      session.selected = marked.has(entry.key) ? others : [...others, entry];
+      session.select(marked.has(entry.key) ? others : [...others, entry]);
       return;
     }
     const siblings = nested(domain).filter((g) => g.key !== entry.key);
     if (marked.has(domain.key))
       // The domain is no longer whole: its other addresses stay selected.
-      session.selected = [...others.filter((g) => g.key !== domain.key), ...siblings];
-    else if (marked.has(entry.key)) session.selected = others;
+      session.select([...others.filter((g) => g.key !== domain.key), ...siblings]);
+    else if (marked.has(entry.key)) session.select(others);
     else if (siblings.every((g) => marked.has(g.key)))
-      session.selected = [...others.filter((g) => g.parent !== domain.key), domain];
-    else session.selected = [...others, entry];
+      session.select([...others.filter((g) => g.parent !== domain.key), domain]);
+    else session.select([...others, entry]);
   }
 
   function markLoaded() {
     const shown = new Set(groups.map((g) => g.key));
-    session.selected = [
+    session.select([
       ...session.selected.filter((g) => !shown.has(g.key) && !shown.has(g.parent ?? g.key)),
       ...groups,
-    ];
+    ]);
+  }
+
+  function trashDone() {
+    trash = null;
+    session.selected = [];
+    session.unpick();
   }
 
   function expand(key: string, open = !expanded.has(key)) {
@@ -366,6 +374,10 @@
       <button type="button" onclick={() => (session.selected = [])} disabled={session.selected.length === 0}>
         <Icon name="close" /> {t("Clear selection", "Quitar marcas")}
       </button>
+      <button type="button" class="danger" onclick={() => (trash = session.marks)} disabled={session.markedCount === 0}>
+        <Icon name="trash" />
+        {session.markedCount > 0 ? t(`Move ${formatCount(session.markedCount)} to trash`, `Mandar ${formatCount(session.markedCount)} a la papelera`) : t("Move to trash", "A la papelera")}
+      </button>
       <span class="summary muted num">
         {#if session.selected.length > 0}{formatCount(session.selected.length)} {session.selected.length === 1 ? t("selected", "marcado") : t("selected", "marcados")} ·{/if}
         {#if loaded}
@@ -418,6 +430,10 @@
     </p>
   {/if}
 </div>
+
+{#if trash}
+  <TrashDialog backend={session.backend} accounts={session.accounts} {...trash} onclose={() => (trash = null)} ondone={trashDone} />
+{/if}
 
 <style>
   .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }

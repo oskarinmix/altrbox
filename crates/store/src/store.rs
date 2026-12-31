@@ -492,16 +492,12 @@ impl Store for SqliteStore {
         let protected = load_protected(&inner.conn)?;
         let mut out = TrashTargets::default();
         let mut seen_per_key: HashMap<String, u32> = HashMap::new();
-        let wanted_ids: Option<HashSet<MessageId>> = match &selection.target {
-            TrashTarget::Messages { ids } => Some(ids.iter().copied().collect()),
-            TrashTarget::Senders { .. } => None,
-        };
+        let picked: HashSet<MessageId> = selection.target.picked().iter().copied().collect();
         let found = sender::message_filter(selection.search.as_ref());
         for message in visible.into_iter().filter(|m| found(&m.row)) {
-            let chosen = match &selection.target {
-                TrashTarget::Messages { .. } => {
-                    wanted_ids.as_ref().is_some_and(|ids| ids.contains(&message.row.id))
-                }
+            let picked = picked.contains(&message.row.id);
+            let in_group = match &selection.target {
+                TrashTarget::Messages { .. } => false,
                 TrashTarget::Senders { group_by, keys, scope, .. } => {
                     let key = group_key(&message, *group_by);
                     keys.contains(&key) && {
@@ -515,10 +511,10 @@ impl Store for SqliteStore {
                     }
                 }
             };
-            if !chosen {
+            if !picked && !in_group {
             } else if protected.contains(&message.row.address) {
                 out.skipped_protected += 1;
-            } else if message.row.flagged && !selection.includes_flagged() {
+            } else if message.row.flagged && !picked && !selection.includes_flagged() {
                 out.skipped_flagged += 1;
             } else {
                 out.messages.push(message.row);

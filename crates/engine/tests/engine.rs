@@ -420,6 +420,40 @@ async fn executes_after_deadline_and_checks_current_protections() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn trashes_whole_senders_with_emails_picked_from_another() {
+    let other = "avisos@otro.test";
+    let mut starred = message(3, other, "Aviso", 3);
+    starred.flagged = true;
+    let mut kept = message(2, SENDER, "Oferta", 2);
+    kept.flagged = true;
+    let fixture = Fixture::with_messages(vec![
+        message(1, SENDER, "Oferta", 1),
+        kept,
+        starred,
+        message(4, other, "Aviso", 4),
+    ]);
+    let (engine, _) = fixture.seeded().await;
+    let mut events = engine.subscribe();
+    let mut starred = trash(&[other], TrashScope::OlderThan { date: 4 });
+    let TrashTarget::Senders { include_flagged, .. } = &mut starred.target else { unreachable!() };
+    *include_flagged = true;
+    let starred = fixture.store.select_trash_targets(&starred).unwrap().messages[0].id;
+    let mut selection = trash(&[SENDER], TrashScope::All);
+    let TrashTarget::Senders { picked, .. } = &mut selection.target else { unreachable!() };
+    picked.push(starred);
+    // The sender's starred one stays; the one picked by hand goes even if starred.
+    let preview = engine.preview_trash(selection).await.unwrap();
+    assert_eq!((preview.total, preview.skipped_flagged), (2, 1));
+    engine.confirm_trash(&preview.preview_id, false).await.unwrap();
+    let done = completed(&engine, &mut events).await;
+    assert_eq!((done.moved, done.skipped, done.failed), (2, 0, 0));
+    fixture.mail.edit(EMAIL, |mail| {
+        assert_eq!(mail.messages.keys().copied().collect::<Vec<_>>(), [2, 4]);
+    });
+    engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn partial_failure_reports_and_resumes_only_failed_items() {
     let mut fixture = Fixture::with_messages(vec![message(1, SENDER, "Oferta", 1)]);
     fixture.mail = fixture.mail.with_mailbox(SECOND, vec![message(1, SENDER, "Oferta", 1)]);
@@ -1029,7 +1063,11 @@ async fn marks_as_opened_or_not_and_keeps_what_was_done_before_a_cut() {
         category: None,
         since: None,
         search: None,
-        target: SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![SENDER.into()] },
+        target: SelectionTarget::Senders {
+            group_by: GroupBy::Address,
+            keys: vec![SENDER.into()],
+            picked: vec![],
+        },
     };
     let seen = async || {
         let query = MessageQuery {
@@ -1310,7 +1348,11 @@ async fn inbox_changes_return_only_changed_ids_and_counts_follow_the_scope() {
         category: None,
         since: None,
         search: None,
-        target: SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![SENDER.into()] },
+        target: SelectionTarget::Senders {
+            group_by: GroupBy::Address,
+            keys: vec![SENDER.into()],
+            picked: vec![],
+        },
     };
     let scope = MailScope {
         account_ids: Some(vec![account.id]),
@@ -1324,7 +1366,12 @@ async fn inbox_changes_return_only_changed_ids_and_counts_follow_the_scope() {
     assert_eq!(changed.len(), 1);
     assert_eq!(engine.count_messages(vec![scope.clone(), all]).await.unwrap(), [0, 2]);
     assert!(engine.set_in_inbox(selection.clone(), false).await.unwrap().is_empty());
-    selection.target = SelectionTarget::Messages { ids: changed.clone() };
+    // Nobody chosen whole: only the one picked.
+    selection.target = SelectionTarget::Senders {
+        group_by: GroupBy::Address,
+        keys: vec![],
+        picked: changed.clone(),
+    };
     assert_eq!(engine.set_in_inbox(selection, true).await.unwrap(), changed);
     assert_eq!(engine.count_messages(vec![scope]).await.unwrap(), [1]);
     engine.shutdown().await;

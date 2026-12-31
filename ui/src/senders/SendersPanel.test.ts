@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { MessageRow, SenderQuery } from "../lib/api";
 import { createMockBackend, type MockBackend } from "../lib/mockBackend";
 import { Session } from "../lib/session.svelte";
+import { stubDialog } from "../messages/testing";
 import TestHost from "./TestHost.svelte";
 
+beforeAll(stubDialog);
 afterEach(() => vi.useRealTimers());
 
 const DATE = Date.UTC(2026, 0, 15, 12) / 1000;
@@ -125,6 +127,48 @@ test("the row focuses, the checkbox selects, and all can be selected or cleared"
   await user.click(screen.getByRole("button", { name: "Quitar marcas" }));
   expect(session.selected).toEqual([]);
   expect(box("avisos@red.example")).not.toBeChecked();
+});
+
+test("its trash button sends the ticked senders and the emails ticked on the right", async () => {
+  const { backend, session, user } = await setup(
+    createMockBackend({ messages: [message(1, "a@x.test"), message(2, "a@x.test"), message(3, "b@x.test"), message(4, "c@x.test"), message(5, "c@x.test")] }),
+  );
+  await found("a@x.test");
+  expect(screen.getByRole("button", { name: "A la papelera" })).toBeDisabled();
+  await user.click(open("c@x.test"));
+  await user.click(box("a@x.test"));
+  await user.click(box("b@x.test"));
+  session.pick([{ id: 4, address: "c@x.test" }]);
+  await user.click(await screen.findByRole("button", { name: "Mandar 4 a la papelera" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(/Total: 4 correos/);
+  await user.click(within(dialog).getByRole("button", { name: "Mandar 4 a la papelera" }));
+  await waitFor(() => expect(addresses()).toEqual(["c@x.test"]));
+  expect(session.markedCount).toBe(0);
+  const page = await backend.listMessages({
+    accountIds: null, inboxOnly: false, category: null, since: null, search: null, groupBy: "address", key: null, offset: 0, limit: 10,
+  });
+  expect(page.messages.map((m) => m.id)).toEqual([5]);
+});
+
+test("a sender is ticked whole or by its emails, never both", async () => {
+  const { session, user } = await setup(createMockBackend({ messages: shop() }));
+  await found("info@tienda.test");
+  await user.click(screen.getByRole("radio", { name: "Dominio" }));
+  await found("3 direcciones");
+  await user.click(expander());
+  session.pick([{ id: 900, address: "info@tienda.test" }, { id: 901, address: "luis@gmail.com" }]);
+  // Ticking the domain covers its email, not someone else's.
+  await user.click(mark(/^Marcar tienda.test/));
+  expect([...session.picked.keys()]).toEqual([901]);
+  // Choosing an email of one address leaves the domain's others whole.
+  session.pick([{ id: 900, address: "info@tienda.test" }]);
+  expect(keys(session).sort()).toEqual(["alertas@tienda.test", "pedidos@tienda.test"]);
+  // From the domain's own list, only the chosen emails count.
+  await user.click(mark(/^Marcar tienda.test/));
+  session.focused = session.selected[0]!;
+  session.pick([{ id: 900, address: "info@tienda.test" }]);
+  expect(session.selected).toEqual([]);
 });
 
 test("protects and unprotects every address in the group", async () => {

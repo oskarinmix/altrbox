@@ -124,6 +124,7 @@ fn fifty_thousand_messages_stay_responsive() {
             keys,
             scope: TrashScope::All,
             include_flagged: true,
+            picked: vec![],
         },
     };
     let trash_started = Instant::now();

@@ -8,7 +8,7 @@ Include what happens, the steps to reproduce it and the version or commit. Use m
 
 ## Supported versions
 
-Altrbox is at an early version (0.1.0). Fixes go to the main branch.
+Altrbox is at an early version (0.1.1). Fixes go to the main branch.
 
 ## What matters most
 

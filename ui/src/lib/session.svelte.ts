@@ -1,5 +1,6 @@
 import { getContext, setContext, untrack } from "svelte";
-import type { Account, Backend, Category, EngineEvent, ErrorCode, GroupBy, MailScope, SenderGroup } from "./api";
+import { SvelteMap } from "svelte/reactivity";
+import type { Account, Backend, Category, EngineEvent, ErrorCode, GroupBy, MailScope, MessageSelection, SenderGroup } from "./api";
 import { categories } from "./format";
 
 /** A sender row: a group, or an address within its domain. */
@@ -42,6 +43,10 @@ export class Session {
   focused = $state<SenderEntry | null>(null);
   /** Senders checked for bulk actions. A domain and its addresses are never both in it. */
   selected = $state<SenderEntry[]>([]);
+  /** Emails checked one by one in the list on the right, with their address. Never from a sender in `selected`. */
+  readonly picked = new SvelteMap<number, string>();
+  /** Starred emails that "Select all" left out. */
+  starred = $state(0);
   /** Goes up every time lists must be requested again. */
   revision = $state(0);
   progress = $state<Record<number, { analyzed: number; total: number; finished: boolean }>>({});
@@ -97,6 +102,49 @@ export class Session {
     if (nested > 0 && nested < entries.length)
       return { groupBy: "address", keys: entries.flatMap((entry) => entry.addresses) };
     return { groupBy: nested > 0 ? "address" : this.groupBy, keys: entries.map((entry) => entry.key) };
+  }
+
+  /** Checks those senders. A whole sender replaces its emails checked one by one. */
+  select(entries: SenderEntry[]): void {
+    this.selected = entries;
+    const covered = new Set(entries.flatMap((entry) => entry.addresses));
+    for (const [id, address] of this.picked) if (covered.has(address)) this.picked.delete(id);
+    if (this.picked.size === 0) this.starred = 0;
+  }
+
+  /** Checks those emails. If their sender was checked whole, now only these count. */
+  pick(emails: { id: number; address: string }[]): void {
+    for (const { id, address } of emails) this.picked.set(id, address);
+    const addresses = new Set(emails.map((email) => email.address));
+    if (!this.selected.some((entry) => entry.addresses.some((address) => addresses.has(address)))) return;
+    this.selected = this.selected.flatMap((entry): SenderEntry[] => {
+      if (!entry.addresses.some((address) => addresses.has(address))) return [entry];
+      // Its emails are being chosen from the domain's own list: none of it stays whole.
+      if (entry.key === this.focused?.key) return [];
+      return entry.subgroups.filter((child) => !addresses.has(child.key)).map((child) => ({ ...child, parent: entry.key }));
+    });
+  }
+
+  unpick(): void {
+    this.picked.clear();
+    this.starred = 0;
+  }
+
+  /** How many emails are checked: whole senders plus those checked one by one. */
+  get markedCount(): number {
+    return this.selected.reduce((sum, entry) => sum + entry.count, this.picked.size);
+  }
+
+  /** Everything checked on both sides. */
+  get marks(): MessageSelection {
+    const ids = [...this.picked.keys()];
+    return {
+      ...this.scope,
+      search: null,
+      target: this.selected.length === 0
+        ? { type: "messages", ids }
+        : { type: "senders", ...this.sendersOf(this.selected), picked: ids },
+    };
   }
 
   show(period: Period | null): void {

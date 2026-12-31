@@ -109,7 +109,7 @@ Details, file locations and how to erase everything are in [docs/privacy.md](doc
 
 ## Status
 
-Altrbox is an early version (0.1.0).
+Altrbox is an early version (0.1.1).
 
 - Gmail only, over IMAP with an app password.
 - Tested with automated tests on macOS and against a simulated Gmail server.

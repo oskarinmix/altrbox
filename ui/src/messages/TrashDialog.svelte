@@ -5,7 +5,7 @@
   import { t } from "../lib/locale.svelte";
 
   type Target =
-    | Pick<Extract<TrashTarget, { type: "senders" }>, "type" | "groupBy" | "keys">
+    | Pick<Extract<TrashTarget, { type: "senders" }>, "type" | "groupBy" | "keys" | "picked">
     | Extract<TrashTarget, { type: "messages" }>;
   interface Props {
     backend: Backend;
@@ -158,6 +158,9 @@
       {/if}
       <label><input type="checkbox" bind:checked={includeFlagged} /> {t("Include starred", "Incluir destacados")}</label>
     </fieldset>
+    {#if target.picked.length > 0}
+      <p>{t(`Plus ${plural(target.picked.length, "email", "emails")} you ticked one by one, whatever you choose above.`, `Más ${plural(target.picked.length, "correo que marcaste suelto", "correos que marcaste sueltos")}, elijas lo que elijas arriba.`)}</p>
+    {/if}
   {/if}
 
   <div aria-live="polite">

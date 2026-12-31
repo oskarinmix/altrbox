@@ -434,6 +434,7 @@ async fn labels_what_is_found_or_everything_else() {
         target: SelectionTarget::Senders {
             group_by: GroupBy::Domain,
             keys: vec!["tienda.test".into()],
+            picked: vec![],
         },
     };
     let expected: Vec<u32> =
@@ -450,8 +451,11 @@ async fn labels_what_is_found_or_everything_else() {
         state.labeled.clear();
     }
 
-    request.target =
-        SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![BANK.into()] };
+    request.target = SelectionTarget::Senders {
+        group_by: GroupBy::Address,
+        keys: vec![BANK.into()],
+        picked: vec![],
+    };
     request.search = None;
     assert_eq!(engine.add_label(request.clone(), "Mi \"banco\"").await.unwrap(), 300);
     let error = engine.add_label(request.clone(), "\\Trash").await.unwrap_err();
@@ -493,7 +497,11 @@ async fn archive_and_restore_inbox_through_imap() {
         category: None,
         since: None,
         search: None,
-        target: SelectionTarget::Senders { group_by: GroupBy::Address, keys: vec![SHOP.into()] },
+        target: SelectionTarget::Senders {
+            group_by: GroupBy::Address,
+            keys: vec![SHOP.into()],
+            picked: vec![],
+        },
     };
     let archived = engine.set_in_inbox(selection.clone(), false).await.unwrap();
     assert_eq!(archived.len(), 3);
